@@ -24,6 +24,8 @@ public:
     static QString findBrowser();
     static QList<QNetworkCookie> parseCookies(const QJsonArray &cookies); // only YouTube's and Google's
 
+    static bool hasReachedMusic(const QByteArray &history); // the browser's history file
+
 signals:
     void finished(const QList<QNetworkCookie> &cookies); // empty: the window was closed without signing in
 

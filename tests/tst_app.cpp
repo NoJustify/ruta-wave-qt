@@ -57,6 +57,13 @@ private slots:
         QVERIFY(cookies[1].isSessionCookie() && cookies[1].isHttpOnly());
         QCOMPARE(cookies[1].sameSitePolicy(), QNetworkCookie::SameSite::Lax);
     }
+    void signInWindowStaysOpen()
+    {
+        const QByteArray google = "\x01https://accounts.google.com/v3/signin/identifier?continue=https://music.youtube.com/&service=youtube";
+        QVERIFY(!BrowserSignIn::hasReachedMusic({}));
+        QVERIFY(!BrowserSignIn::hasReachedMusic(google));
+        QVERIFY(BrowserSignIn::hasReachedMusic(google + "\x01https://music.youtube.com/YouTube Music"));
+    }
     void sessionSurvivesRestart()
     {
         const QString path = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/web/session";

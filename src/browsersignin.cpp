@@ -142,11 +142,22 @@ bool BrowserSignIn::start(const QUrl &url)
 void BrowserSignIn::closeWhenSignedIn()
 {
     QFile history(m_dir + QStringLiteral("/Default/History"));
-    if (!history.open(QIODevice::ReadOnly) || !history.readAll().contains("https://music.youtube.com/"))
+    if (!history.open(QIODevice::ReadOnly) || !hasReachedMusic(history.readAll()))
         return;
     m_watch.stop();
     if (m_browser)
         m_browser->terminate(); // an orderly exit, which saves the cookies
+}
+
+// Google's own pages carry the address too, as "continue=https://music.youtube.com/"; that is not a visit.
+bool BrowserSignIn::hasReachedMusic(const QByteArray &history)
+{
+    static const QByteArray address = "https://music.youtube.com/";
+    for (qsizetype at = history.indexOf(address); at >= 0; at = history.indexOf(address, at + 1)) {
+        if (at == 0 || history[at - 1] != '=')
+            return true;
+    }
+    return false;
 }
 
 // The window is closed: the same browser, now without a window, reads the profile it has just written.
