@@ -18,13 +18,16 @@ until you press Play, and it goes away after ten minutes of pause; the track, th
 
 | | RutaWave | Web app in its own Chrome |
 | --- | --- | --- |
-| Open, nothing playing | ≈ 170 MB | ≈ 290–460 MB |
-| Playing | ≈ 375 MB, 5 % of a core | ≈ 490 MB, 10 % of a core |
-| Playing, after browsing eight pages | ≈ 440 MB | not measured |
-| After a long pause | ≈ 210 MB | not measured |
+| Open, nothing playing | ≈ 175 MB, 0 % CPU | ≈ 460 MB, 1–2 % CPU |
+| Playing | ≈ 375 MB, 5–7 % CPU | ≈ 495 MB, 11–13 % CPU |
+| Playing, after browsing eight pages | ≈ 420 MB, 7 % CPU | not measured |
+| After a long pause | ≈ 210 MB, 0 % CPU | not measured |
 
 Arch Linux, Qt 6.12, a 1280×800 window, the same track, a clean profile without an account; anonymous and shared
-memory of all processes as counted by cgroups, within a minute of the start. A larger window and a library of
+memory of all processes as counted by cgroups, without the virtual compositor they ran in, within a minute of the
+start; CPU is in percent of one core. Two runs of each, on a Ryzen laptop with Radeon 680M graphics. In real use, with an
+account, the app on the same laptop took about 640 MB after a few minutes of playing (counted as PSS, which also
+includes shared libraries, so it is not directly comparable with the table). A larger window and a library of
 your own take more.
 
 This compares against a browser opened just for music. If a Chromium browser is running anyway, one more tab
