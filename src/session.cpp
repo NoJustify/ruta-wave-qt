@@ -1,9 +1,12 @@
 #include "session.h"
 
+#include "browsersignin.h"
+
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QVBoxLayout>
@@ -38,6 +41,11 @@ protected:
     bool acceptNavigationRequest(const QUrl &url, NavigationType, bool isMainFrame) override { return !isMainFrame || isGoogleHost(url); }
 };
 
+bool isSessionDomain(const QString &domain)
+{
+    return domain == QLatin1String("youtube.com") || domain.endsWith(QLatin1String(".youtube.com")) || domain == QLatin1String("google.com") || domain.endsWith(QLatin1String(".google.com"));
+}
+
 QByteArray cookieKey(const QNetworkCookie &cookie)
 {
     return cookie.name() + '\n' + cookie.domain().toUtf8() + '\n' + cookie.path().toUtf8();
@@ -58,30 +66,78 @@ Session::Session(QObject *parent)
     m_profile->setCachePath(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/web"));
     m_profile->setPersistentCookiesPolicy(QWebEngineProfile::ForcePersistentCookies);
     m_profile->setHttpCacheMaximumSize(256 * 1024 * 1024);
-    // Google's sign-in and the player refuse unknown browser names; the engine is Chromium, so say just that.
+    // The player refuses unknown browser names; the engine is Chromium, so say just that.
     static const QRegularExpression engine(QStringLiteral("\\s*QtWebEngine/\\S+"));
     m_profile->setHttpUserAgent(m_profile->httpUserAgent().remove(engine));
     m_profile->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
 
+    m_browser = new BrowserSignIn(this);
+    connect(m_browser, &BrowserSignIn::finished, this, &Session::adopt);
+
     m_settle.setSingleShot(true);
-    connect(&m_settle, &QTimer::timeout, this, &Session::refresh);
+    m_settle.setInterval(400); // cookies come in bursts
+    connect(&m_settle, &QTimer::timeout, this, [this] {
+        save();
+        refresh();
+    });
 
     QWebEngineCookieStore *store = m_profile->cookieStore();
     connect(store, &QWebEngineCookieStore::cookieAdded, this, [this](const QNetworkCookie &cookie) {
-        const QString domain = cookie.domain();
-        if (!domain.endsWith(QLatin1String("youtube.com")))
+        if (!isSessionDomain(cookie.domain()))
             return;
         m_cookies.insert(cookieKey(cookie), cookie);
-        settle();
+        m_settle.start();
     });
     connect(store, &QWebEngineCookieStore::cookieRemoved, this, [this](const QNetworkCookie &cookie) {
-        m_cookies.remove(cookieKey(cookie));
-        settle();
+        if (m_cookies.remove(cookieKey(cookie)))
+            m_settle.start();
     });
-    store->loadAllCookies();
-    // There is no "all cookies loaded" signal. When the last run was signed in, wait longer for the session
-    // cookie: starting as a guest would throw away the last track and then switch identity.
-    m_settle.start(QSettings().value(QStringLiteral("account/signedIn"), false).toBool() ? 5000 : 400);
+
+    // The engine opens its cookie store only with the first page, and does not report the cookies it finds
+    // there. The session must be known at launch, so the app keeps its own list beside the engine's.
+    m_file = base + QStringLiteral("/session");
+    QFile file(m_file);
+    if (file.open(QIODevice::ReadOnly)) {
+        while (!file.atEnd()) {
+            for (const QNetworkCookie &cookie : QNetworkCookie::parseCookies(file.readLine().trimmed()))
+                m_cookies.insert(cookieKey(cookie), cookie);
+        }
+    }
+    pushCookies();
+    QTimer::singleShot(0, this, &Session::refresh);
+}
+
+void Session::save() const
+{
+    QSaveFile file(m_file);
+    if (!file.open(QIODevice::WriteOnly))
+        return;
+    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+    for (const QNetworkCookie &cookie : m_cookies)
+        file.write(cookie.toRawForm() + '\n');
+    file.commit();
+}
+
+// Gives the web profile the app's cookies; they wait there until the first page.
+void Session::pushCookies()
+{
+    for (QNetworkCookie cookie : std::as_const(m_cookies)) {
+        const QString domain = cookie.domain();
+        QUrl origin;
+        origin.setScheme(QStringLiteral("https"));
+        origin.setHost(domain.startsWith(QLatin1Char('.')) ? domain.mid(1) : domain);
+        if (!domain.startsWith(QLatin1Char('.')))
+            cookie.setDomain({}); // belongs to this host alone
+        m_profile->cookieStore()->setCookie(cookie, origin);
+    }
+}
+
+// A blank page for a moment, so that the engine writes the changes down now and not with the next song.
+void Session::flushCookies()
+{
+    auto *page = new QWebEnginePage(m_profile, this);
+    connect(page, &QWebEnginePage::loadFinished, page, [page] { QTimer::singleShot(2000, page, &QObject::deleteLater); });
+    page->load(QUrl(QStringLiteral("about:blank")));
 }
 
 static bool isLive(const QNetworkCookie &cookie)
@@ -112,18 +168,11 @@ QByteArray Session::sapisid() const
     return {};
 }
 
-void Session::settle()
-{
-    if (m_ready || !sapisid().isEmpty() || !QSettings().value(QStringLiteral("account/signedIn"), false).toBool())
-        m_settle.start(400);
-}
-
 void Session::refresh()
 {
     const bool signedIn = !sapisid().isEmpty();
     const bool first = !m_ready;
     m_ready = true;
-    QSettings().setValue(QStringLiteral("account/signedIn"), signedIn);
     if (signedIn != m_signedIn) {
         m_signedIn = signedIn;
         if (!signedIn && !first)
@@ -146,19 +195,33 @@ void Session::setPageId(const QString &pageId)
         emit identityChanged();
 }
 
-void Session::openSignIn()
+bool Session::openSignIn()
 {
-    openWindow(QUrl(QStringLiteral("https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F")), true);
+    return m_browser->start(QUrl(QStringLiteral("https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F")));
+}
+
+void Session::adopt(const QList<QNetworkCookie> &cookies)
+{
+    const bool signedIn = std::any_of(cookies.begin(), cookies.end(), [](const QNetworkCookie &cookie) {
+        return cookie.name() == "SAPISID" && cookie.domain() == QLatin1String(".youtube.com");
+    });
+    if (signedIn) {
+        m_cookies.clear();
+        m_profile->cookieStore()->deleteAllCookies(); // nothing of the guest or of another account
+        for (const QNetworkCookie &cookie : cookies)
+            m_cookies.insert(cookieKey(cookie), cookie);
+        pushCookies();
+        flushCookies();
+        save();
+        refresh();
+    }
+    emit signInFinished(signedIn);
 }
 
 void Session::openWebPrompt(const QUrl &url)
 {
-    if (isGoogleHost(url))
-        openWindow(url, false);
-}
-
-void Session::openWindow(const QUrl &url, bool isSignIn)
-{
+    if (!isGoogleHost(url))
+        return;
     if (m_window) {
         m_window->raise();
         m_window->activateWindow();
@@ -166,7 +229,7 @@ void Session::openWindow(const QUrl &url, bool isSignIn)
     }
     auto *window = new QWidget;
     window->setAttribute(Qt::WA_DeleteOnClose);
-    window->setWindowTitle(QStringLiteral("Google"));
+    window->setWindowTitle(QStringLiteral("YouTube"));
     window->resize(520, 720);
     auto *layout = new QVBoxLayout(window);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -176,15 +239,12 @@ void Session::openWindow(const QUrl &url, bool isSignIn)
     layout->addWidget(view);
     m_window = window;
 
-    const auto finish = [this, window = QPointer<QWidget>(window), page, isSignIn] {
-        if (!window || page->url().host() != QLatin1String("music.youtube.com") || (isSignIn && sapisid().isEmpty()))
+    connect(page, &QWebEnginePage::loadFinished, window, [this, window, page] {
+        if (page->url().host() != QLatin1String("music.youtube.com"))
             return;
         window->close();
-        if (!isSignIn) // a new account starts afresh
-            emit promptFinished();
-    };
-    connect(page, &QWebEnginePage::loadFinished, window, finish);
-    connect(this, &Session::signedInChanged, window, finish);
+        emit promptFinished();
+    });
     page->load(url);
     window->show();
 }
@@ -194,6 +254,8 @@ void Session::signOut()
     m_profile->cookieStore()->deleteAllCookies();
     m_profile->clearHttpCache();
     m_cookies.clear();
+    flushCookies();
+    save();
     refresh();
 }
 

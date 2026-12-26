@@ -1,4 +1,5 @@
 #include "../src/app.h"
+#include "../src/browsersignin.h"
 #include "../src/innertube.h"
 #include "../src/player.h"
 #include "../src/session.h"
@@ -6,6 +7,10 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -36,6 +41,44 @@ private slots:
         settings.setValue("app/language", "en");
     }
 
+    void browserCookies()
+    {
+        const auto cookies = BrowserSignIn::parseCookies({
+            QJsonObject{{"name", "SAPISID"}, {"value", "a/b"}, {"domain", ".youtube.com"}, {"path", "/"}, {"expires", 4102444800.5}, {"secure", true}, {"httpOnly", false}},
+            QJsonObject{{"name", "__Host-GAPS"}, {"value", "1"}, {"domain", "accounts.google.com"}, {"path", "/"}, {"expires", -1}, {"secure", true}, {"httpOnly", true}, {"sameSite", "Lax"}},
+            QJsonObject{{"name", "x"}, {"value", "1"}, {"domain", ".notyoutube.com"}, {"path", "/"}},
+            QJsonObject{{"name", "x"}, {"value", "1"}, {"domain", "youtube.com.example.org"}, {"path", "/"}},
+        });
+        QCOMPARE(cookies.size(), 2);
+        QCOMPARE(cookies[0].value(), "a/b");
+        QCOMPARE(cookies[0].domain(), ".youtube.com");
+        QCOMPARE(cookies[0].expirationDate().toSecsSinceEpoch(), 4102444800);
+        QVERIFY(cookies[0].isSecure() && !cookies[0].isHttpOnly());
+        QVERIFY(cookies[1].isSessionCookie() && cookies[1].isHttpOnly());
+        QCOMPARE(cookies[1].sameSitePolicy(), QNetworkCookie::SameSite::Lax);
+    }
+    void sessionSurvivesRestart()
+    {
+        const QString path = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/web/session";
+        QDir().mkpath(QFileInfo(path).path());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("SAPISID=abc; secure; expires=Fri, 01-Jan-2100 00:00:00 GMT; domain=.youtube.com; path=/\n"
+                   "SID=google; secure; expires=Fri, 01-Jan-2100 00:00:00 GMT; domain=.google.com; path=/\n");
+        file.close();
+        {
+            Session session;
+            QVERIFY(QSignalSpy(&session, &Session::ready).wait(1000));
+            QVERIFY(session.isSignedIn());
+            QCOMPARE(session.cookieHeader(), "SAPISID=abc");
+            session.signOut();
+            QVERIFY(!session.isSignedIn());
+        }
+        Session session;
+        QVERIFY(QSignalSpy(&session, &Session::ready).wait(1000));
+        QVERIFY(!session.isSignedIn());
+        QVERIFY(session.cookieHeader().isEmpty());
+    }
     void resumeIsParked()
     {
         saveLast(42);

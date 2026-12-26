@@ -5,11 +5,12 @@
 #include <QPointer>
 #include <QTimer>
 
+class BrowserSignIn;
 class QWebEngineProfile;
 class QWidget;
 
-// The web profile shared by the hidden player and the sign-in window. Its cookie jar is the session:
-// the app keeps no copy of the cookies and never sees the password.
+// The web profile of the hidden player and the session cookies, taken from the browser the user signed in with.
+// The app never sees the password.
 class Session : public QObject {
     Q_OBJECT
 public:
@@ -25,7 +26,8 @@ public:
     QString pageId() const { return m_pageId; } // brand account, empty for the personal profile
     void setPageId(const QString &pageId);
 
-    void openSignIn();
+    // Opens the user's own browser; false if there is none that can hand the session over.
+    bool openSignIn();
     // The site wants an answer (cookie consent) that only the user can give.
     void openWebPrompt(const QUrl &url);
     void signOut();
@@ -37,14 +39,19 @@ signals:
     void identityChanged(); // guest <-> account, or another channel
     void expired();
     void promptFinished();
+    void signInFinished(bool signedIn);
 
 private:
-    void settle();
+    void adopt(const QList<QNetworkCookie> &cookies);
+    void save() const;
+    void pushCookies();
+    void flushCookies();
     void refresh();
-    void openWindow(const QUrl &url, bool isSignIn);
 
     QWebEngineProfile *m_profile;
+    BrowserSignIn *m_browser;
     QHash<QByteArray, QNetworkCookie> m_cookies;
+    QString m_file;
     QTimer m_settle;
     QPointer<QWidget> m_window;
     QString m_pageId;

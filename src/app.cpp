@@ -74,7 +74,17 @@ App::App(Settings *settings, Session *session, InnerTube *api, Player *player, Q
         else
             emit toast(t(key));
     });
-    connect(player, &Player::webPromptNeeded, session, &Session::openWebPrompt);
+    connect(player, &Player::webPromptNeeded, this, [this](const QUrl &url) {
+        if (url.host() == QLatin1String("accounts.google.com")) // Google refuses to sign in inside an app
+            emit signInGuide();
+        else
+            m_session->openWebPrompt(url);
+    });
+    connect(session, &Session::signInFinished, this, [this](bool signedIn) {
+        emit showWindow();
+        if (!signedIn)
+            emit toast(t(QStringLiteral("You are not signed in. Finish signing in before you close the browser window.")));
+    });
     connect(session, &Session::promptFinished, player, &Player::play);
 }
 
@@ -227,7 +237,12 @@ void App::copyLink(const QVariantMap &item)
 
 // MARK: Account
 
-void App::signIn() { m_session->openSignIn(); }
+void App::signIn() { emit signInGuide(); }
+void App::openSignIn()
+{
+    if (!m_session->openSignIn())
+        emit toast(t(QStringLiteral("To sign in, install Chrome, Chromium, Brave, Edge or Vivaldi.")));
+}
 void App::signOut() { m_session->signOut(); }
 void App::selectChannel(const QString &pageId) { m_session->setPageId(pageId); }
 

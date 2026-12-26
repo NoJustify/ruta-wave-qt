@@ -43,6 +43,7 @@ ApplicationWindow {
         function onNavigate(route) { Nav.open(route) }
         function onToast(text) { toast.show(text) }
         function onSignInPrompt(reason) { prompt.title = reason; prompt.open() }
+        function onSignInGuide() { guide.open() }
         function onPlaylistDeleted(id) { Nav.drop(id) }
     }
     Connections {
@@ -109,6 +110,13 @@ ApplicationWindow {
     AddToPlaylistSheet { id: adder }
     PlaylistEditor { id: creator; property var videoIds: []; title: App.t("New playlist"); action: App.t("Create"); onAccepted: (name, about, privacy) => App.createPlaylist(name, about, privacy, videoIds) }
     ConfirmSheet { id: prompt; message: App.t("Sign in to create and save playlists, and to see your library."); action: App.t("Sign in"); onAccepted: App.signIn() }
+    ConfirmSheet {
+        id: guide
+        title: App.t("Sign in with your browser")
+        message: App.t("A separate, empty browser window will open. Sign in to Google there, wait for YouTube Music to appear, then close that window. RutaWave does the rest.")
+        action: App.t("Open browser")
+        onAccepted: App.openSignIn()
+    }
 
     Shortcut { sequence: "Space"; enabled: !window.typing; onActivated: Player.togglePlay() }
     Shortcut { sequence: "Ctrl+Right"; enabled: !window.typing; onActivated: Player.next() }

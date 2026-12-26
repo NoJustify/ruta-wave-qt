@@ -59,7 +59,8 @@ public:
     Q_INVOKABLE void restart();
     Q_INVOKABLE bool hasTray() const; // the desktop shows tray icons now
 
-    Q_INVOKABLE void signIn();
+    Q_INVOKABLE void signIn(); // explains the steps first
+    Q_INVOKABLE void openSignIn();
     Q_INVOKABLE void signOut();
     Q_INVOKABLE void selectChannel(const QString &pageId);
     // False, with a message, for a guest.
@@ -88,6 +89,7 @@ signals:
     void launchAtLoginChanged();
     void toast(const QString &text);
     void signInPrompt(const QString &reason);
+    void signInGuide();
     void navigate(const QVariantMap &route);
     void showWindow();
     void playlistEdited(const QString &playlistId);

@@ -7,7 +7,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Svg WebChannel WebEngineCore WebEngineWidgets Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Svg WebChannel WebEngineCore WebEngineWidgets WebSockets Widgets)
 qt_standard_project_setup(REQUIRES 6.8)
 
 qt_add_executable(rutawave
@@ -15,6 +15,7 @@ qt_add_executable(rutawave
   src/apirequest.h src/apirequest.cpp
   src/app.h src/app.cpp
   src/artprovider.h src/artprovider.cpp
+  src/browsersignin.h src/browsersignin.cpp
   src/innertube.h src/innertube.cpp
   src/mediacontrols.h
   src/parser.h src/parser.cpp
@@ -37,7 +38,7 @@ qt_add_resources(rutawave app_resources PREFIX / FILES
 target_include_directories(rutawave PRIVATE src)
 target_compile_definitions(rutawave PRIVATE RUTAWAVE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(rutawave PRIVATE Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg
-  Qt6::WebChannel Qt6::WebEngineCore Qt6::WebEngineWidgets Qt6::Widgets)
+  Qt6::WebChannel Qt6::WebEngineCore Qt6::WebEngineWidgets Qt6::WebSockets Qt6::Widgets)
 
 if(WIN32)
   target_sources(rutawave PRIVATE src/mediacontrols_win.cpp packaging/rutawave.rc)
@@ -62,12 +63,12 @@ if(BUILD_TESTING)
   add_test(NAME parser COMMAND tst_parser)
 
   qt_add_executable(tst_app tests/tst_app.cpp
-    src/app.h src/app.cpp src/artprovider.h src/artprovider.cpp src/innertube.h src/innertube.cpp
+    src/browsersignin.h src/browsersignin.cpp src/app.h src/app.cpp src/artprovider.h src/artprovider.cpp src/innertube.h src/innertube.cpp
     src/parser.h src/parser.cpp src/player.h src/player.cpp src/session.h src/session.cpp
     src/settings.h src/settings.cpp)
   qt_add_resources(tst_app test_resources PREFIX / FILES js/bridge.js js/setup.js i18n/uk.json)
   target_link_libraries(tst_app PRIVATE Qt6::Network Qt6::Qml Qt6::Quick Qt6::Test
-    Qt6::WebChannel Qt6::WebEngineCore Qt6::WebEngineWidgets Qt6::Widgets)
+    Qt6::WebChannel Qt6::WebEngineCore Qt6::WebEngineWidgets Qt6::WebSockets Qt6::Widgets)
   add_test(NAME app COMMAND tst_app)
   # The build container has no user namespaces for the engine's sandbox; the test opens no real page.
   set_tests_properties(app PROPERTIES TIMEOUT 120

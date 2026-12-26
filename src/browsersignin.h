@@ -1,0 +1,41 @@
+#pragma once
+#include <QNetworkCookie>
+#include <QObject>
+#include <QPointer>
+#include <QProcess>
+#include <QTimer>
+
+class QJsonArray;
+class QWebSocket;
+
+// Google does not let people sign in inside a browser embedded in another app. So the sign-in happens in the
+// user's own browser, in a separate empty profile that belongs to RutaWave. When its window is closed, the
+// session is taken from that profile and the profile is deleted. The user's usual profile is never touched.
+class BrowserSignIn : public QObject {
+    Q_OBJECT
+public:
+    explicit BrowserSignIn(QObject *parent = nullptr);
+    ~BrowserSignIn() override;
+
+    bool isRunning() const { return m_browser; }
+    bool start(const QUrl &url); // false: there is no suitable browser
+
+    static QString findBrowser();
+    static QList<QNetworkCookie> parseCookies(const QJsonArray &cookies); // only YouTube's and Google's
+
+signals:
+    void finished(const QList<QNetworkCookie> &cookies); // empty: the window was closed without signing in
+
+private:
+    QProcess *run(const QStringList &arguments);
+    void collect();
+    void connectToBrowser();
+    void finish(const QList<QNetworkCookie> &cookies);
+
+    QString m_program;
+    QString m_dir;
+    QPointer<QProcess> m_browser;
+    QWebSocket *m_socket = nullptr;
+    QTimer m_poll;    // waits for the browser to publish its port
+    QTimer m_timeout; // gives up on a browser that does not answer
+};
