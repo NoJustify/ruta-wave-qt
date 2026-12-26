@@ -36,6 +36,36 @@ jobs:
           $zip = Get-Item RutaWave-*.zip
           Expand-Archive $zip check
           if (-not (Get-ChildItem check -Recurse -Filter QtWebEngineProcess.exe)) { throw "The web engine is missing from the package" }
+          foreach ($dll in "vcruntime140.dll", "msvcp140.dll") {
+            if (-not (Get-ChildItem check -Recurse -Filter $dll)) { throw "$dll is missing from the package" }
+          }
+      - if: runner.os == 'Windows'
+        name: Start the packaged app
+        timeout-minutes: 3
+        run: |
+          # Only the package itself: no Qt from the build machine.
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Get-ChildItem env: | Where-Object Name -match '^(QT|QML)' | ForEach-Object { Remove-Item "env:$($_.Name)" }
+          $env:QT_FORCE_STDERR_LOGGING = "1"
+          $exe = (Get-ChildItem build\check -Recurse -Filter rutawave.exe)[0].FullName
+          $app = Start-Process $exe -PassThru -RedirectStandardError build\app.log
+          Start-Sleep 40
+          $alive = -not $app.HasExited
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          $image.Save("$pwd\build\screen.png")
+          Get-Content build\app.log
+          if (-not $alive) { throw "The app quit with code $($app.ExitCode)" }
+          if (-not $app.MainWindowTitle) { throw "The app has no window" }
+          "Window: $($app.MainWindowTitle)"
+          Stop-Process $app.Id -Force
+      - if: runner.os == 'Windows' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot
+          path: build/screen.png
       - if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
