@@ -200,6 +200,8 @@ bool Session::openSignIn()
     return m_browser->start(QUrl(QStringLiteral("https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F")));
 }
 
+void Session::cancelSignIn() { m_browser->cancel(); }
+
 void Session::adopt(const QList<QNetworkCookie> &cookies)
 {
     const bool signedIn = std::any_of(cookies.begin(), cookies.end(), [](const QNetworkCookie &cookie) {

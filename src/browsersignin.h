@@ -19,6 +19,7 @@ public:
 
     bool isRunning() const { return m_browser; }
     bool start(const QUrl &url); // false: there is no suitable browser
+    void cancel(); // closes the window, `finished` is not emitted
 
     static QString findBrowser();
     static QList<QNetworkCookie> parseCookies(const QJsonArray &cookies); // only YouTube's and Google's
@@ -31,6 +32,7 @@ private:
     void closeWhenSignedIn();
     void collect();
     void connectToBrowser();
+    void stop();
     void finish(const QList<QNetworkCookie> &cookies);
 
     QString m_program;

@@ -43,7 +43,8 @@ ApplicationWindow {
         function onNavigate(route) { Nav.open(route) }
         function onToast(text) { toast.show(text) }
         function onSignInPrompt(reason) { prompt.title = reason; prompt.open() }
-        function onSignInGuide() { guide.open() }
+        function onSignInStarted() { waiting.open() }
+        function onSignInEnded() { waiting.done = true; waiting.close() }
         function onPlaylistDeleted(id) { Nav.drop(id) }
     }
     Connections {
@@ -110,12 +111,15 @@ ApplicationWindow {
     AddToPlaylistSheet { id: adder }
     PlaylistEditor { id: creator; property var videoIds: []; title: App.t("New playlist"); action: App.t("Create"); onAccepted: (name, about, privacy) => App.createPlaylist(name, about, privacy, videoIds) }
     ConfirmSheet { id: prompt; message: App.t("Sign in to create and save playlists, and to see your library."); action: App.t("Sign in"); onAccepted: App.signIn() }
-    ConfirmSheet {
-        id: guide
-        title: App.t("Sign in with your browser")
-        message: App.t("A separate, empty browser window will open. Sign in to Google there. The window then closes by itself within half a minute; you can also close it once YouTube Music appears.")
-        action: App.t("Open browser")
-        onAccepted: App.openSignIn()
+    Sheet {
+        id: waiting
+        property bool done: false
+        title: App.t("Signing in…")
+        closePolicy: Popup.CloseOnEscape // a stray click must not cancel
+        onAboutToShow: done = false
+        onClosed: if (!done) App.cancelSignIn()
+        Caption { text: App.t("Sign in to Google in the small window. It then closes by itself; if it stays open once YouTube Music appears, close it."); width: parent.width; wrapMode: Text.Wrap; color: Theme.textSecondary }
+        PillButton { text: App.t("Cancel"); anchors.right: parent.right; onClicked: waiting.close() }
     }
 
     Shortcut { sequence: "Space"; enabled: !window.typing; onActivated: Player.togglePlay() }

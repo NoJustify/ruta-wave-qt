@@ -59,7 +59,8 @@ BrowserSignIn::~BrowserSignIn()
         QThread::msleep(50);
 }
 
-// Only browsers built on Chromium can hand the session over; the default one is preferred.
+// Only browsers built on Chromium can hand the session over; the default one is preferred. Brave Origin is left out:
+// in a new profile it shows its own start page instead of the address it was given.
 QString BrowserSignIn::findBrowser()
 {
 #ifdef Q_OS_WIN
@@ -78,7 +79,7 @@ QString BrowserSignIn::findBrowser()
     }
 #else
     QStringList names{QStringLiteral("google-chrome-stable"), QStringLiteral("google-chrome"), QStringLiteral("chromium"),
-        QStringLiteral("chromium-browser"), QStringLiteral("brave"), QStringLiteral("brave-browser"), QStringLiteral("brave-origin"),
+        QStringLiteral("chromium-browser"), QStringLiteral("brave"), QStringLiteral("brave-browser"),
         QStringLiteral("microsoft-edge-stable"), QStringLiteral("vivaldi-stable"), QStringLiteral("vivaldi")};
     QProcess query;
     query.start(QStringLiteral("xdg-settings"), {QStringLiteral("get"), QStringLiteral("default-web-browser")});
@@ -122,8 +123,8 @@ bool BrowserSignIn::start(const QUrl &url)
     QDir().mkpath(m_dir);
     QFile::setPermissions(m_dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 
-    // An ordinary window, with the address bar and nothing attached to it.
-    QProcess *browser = run({QStringLiteral("--new-window"), url.toString(QUrl::FullyEncoded)});
+    // A small window without tabs, and nothing attached to it.
+    QProcess *browser = run({QStringLiteral("--window-size=520,720"), QStringLiteral("--app=") + url.toString(QUrl::FullyEncoded)});
     connect(browser, &QProcess::finished, this, [this, browser] {
         browser->deleteLater();
         collect();
@@ -136,19 +137,16 @@ bool BrowserSignIn::start(const QUrl &url)
     return true;
 }
 
-// The browser writes its cookies down within half a minute; their names are plain text in the file. Where the
-// file cannot be read (Windows locks it), the user closes the window by hand.
+// Google sends the user on to YouTube Music only after the sign-in, and the browser notes the visit in its history
+// within seconds. Where the file cannot be read (Windows may lock it), the user closes the window by hand.
 void BrowserSignIn::closeWhenSignedIn()
 {
-    for (const char *name : {"/Default/Cookies", "/Default/Network/Cookies"}) {
-        QFile file(m_dir + QLatin1String(name));
-        if (file.open(QIODevice::ReadOnly) && file.readAll().contains(".youtube.comSAPISID")) {
-            m_watch.stop();
-            if (m_browser)
-                m_browser->terminate(); // an orderly exit, which saves the rest
-            return;
-        }
-    }
+    QFile history(m_dir + QStringLiteral("/Default/History"));
+    if (!history.open(QIODevice::ReadOnly) || !history.readAll().contains("https://music.youtube.com/"))
+        return;
+    m_watch.stop();
+    if (m_browser)
+        m_browser->terminate(); // an orderly exit, which saves the cookies
 }
 
 // The window is closed: the same browser, now without a window, reads the profile it has just written.
@@ -190,6 +188,19 @@ void BrowserSignIn::connectToBrowser()
 
 void BrowserSignIn::finish(const QList<QNetworkCookie> &cookies)
 {
+    stop();
+    emit finished(cookies);
+}
+
+void BrowserSignIn::cancel()
+{
+    if (m_browser)
+        m_browser->terminate();
+    stop();
+}
+
+void BrowserSignIn::stop()
+{
     m_watch.stop();
     m_poll.stop();
     m_timeout.stop();
@@ -215,7 +226,6 @@ void BrowserSignIn::finish(const QList<QNetworkCookie> &cookies)
             QTimer::singleShot(3000, browser, &QProcess::kill);
         }
     }
-    emit finished(cookies);
 }
 
 QList<QNetworkCookie> BrowserSignIn::parseCookies(const QJsonArray &cookies)

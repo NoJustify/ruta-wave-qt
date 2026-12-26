@@ -28,6 +28,7 @@ public:
 
     // Opens the user's own browser; false if there is none that can hand the session over.
     bool openSignIn();
+    void cancelSignIn();
     // The site wants an answer (cookie consent) that only the user can give.
     void openWebPrompt(const QUrl &url);
     void signOut();

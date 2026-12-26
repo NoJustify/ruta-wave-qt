@@ -37,9 +37,8 @@ Files are on the [releases page](https://github.com/NoJustify/ruta-wave-qt/relea
 - **Other distributions:** build from source.
 
 Home, Explore, charts, search and playback work without signing in. The library, likes and playlists need a
-Google account. Google does not allow signing in inside other apps, so RutaWave opens your own browser (Chrome,
-Chromium, Brave, Edge or Vivaldi) with a separate empty profile. Sign in there; the window closes by itself
-within half a minute, or close it yourself (on Windows that may be necessary). The app takes the YouTube session from that profile and deletes it. It never sees the password or your usual browser profile. The session
+Google account. Google does not allow signing in inside other apps, so RutaWave opens a small window of your own browser (Chrome,
+Chromium, Brave, Edge or Vivaldi) with a separate empty profile. Sign in there; the window closes by itself, or close it yourself (on Windows that may be necessary). The app takes the YouTube session from that profile and deletes it. It never sees the password or your usual browser profile. The session
 is kept unencrypted in the app's data folder, readable only by you.
 
 ## Known limits
