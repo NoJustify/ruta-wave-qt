@@ -45,8 +45,8 @@ is kept unencrypted in the app's data folder, readable only by you.
 
 - Without an account YouTube sends some tracks (mostly official audio) only up to the 60th second. The plain
   music.youtube.com page in Qt WebEngine behaves the same. Whether signing in lifts this has not been checked.
-- Signing in and editing a library have not been tested with a real account yet. On Windows only the start and
-  the home page are checked, by CI; sound, media keys and the installer are not.
+- Signing in is tested with a real account on Linux; editing a library is not. On Windows only the start and the
+  home page are checked, by CI; signing in, sound, media keys and the installer are not.
 - Compared with the macOS app there is no pause during calls, automatic updates, multiple selection or undo.
 
 ## Build
