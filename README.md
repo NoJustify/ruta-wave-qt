@@ -27,7 +27,13 @@ cmake -S . -B build -G Ninja && cmake --build build
 ./build/rutawave
 ```
 
-Установлення для поточного користувача, разом зі значком і пунктом меню:
+В Arch зручніше зібрати пакет і поставити його через pacman:
+
+```bash
+cd packaging/arch && makepkg -si
+```
+
+Установлення без пакета, для поточного користувача, разом зі значком і пунктом меню:
 
 ```bash
 cmake --install build --prefix ~/.local

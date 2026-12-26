@@ -1,0 +1,27 @@
+# Builds the committed state of this checkout: cd packaging/arch && makepkg -si
+pkgname=rutawave-qt
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='YouTube Music client, a Qt version of RutaWave'
+arch=(x86_64)
+url='https://github.com/AratKruglik/ruta-wave'
+license=(MIT)
+depends=(gcc-libs glibc hicolor-icon-theme qt6-base qt6-declarative qt6-svg qt6-wayland qt6-webchannel qt6-webengine)
+makedepends=(cmake git ninja)
+options=(!debug)
+source=("$pkgname::git+file://$(realpath "$startdir/../..")")
+sha256sums=(SKIP)
+
+build() {
+  cmake -S "$pkgname" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build
+}
+
+check() {
+  ctest --test-dir build --output-on-failure
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  install -Dm644 "$pkgname/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

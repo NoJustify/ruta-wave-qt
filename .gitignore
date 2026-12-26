@@ -2,3 +2,6 @@ build*/
 CMakeLists.txt.user*
 .cache/
 .qtcreator/
+dist/
+packaging/arch/*/
+*.pkg.tar.*
