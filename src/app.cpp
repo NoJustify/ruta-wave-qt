@@ -1,0 +1,501 @@
+#include "app.h"
+#include "artprovider.h"
+#include "innertube.h"
+#include "player.h"
+#include "session.h"
+
+#include <QClipboard>
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLocale>
+#include <QNetworkReply>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QUrlQuery>
+
+namespace {
+
+const QList<std::pair<QString, QVariant>> &defaults()
+{
+    static const QList<std::pair<QString, QVariant>> list{
+        {QStringLiteral("language"), QString()}, // empty follows the system
+        {QStringLiteral("startPage"), QStringLiteral("home")}, // home, explore, library, podcasts or last
+        {QStringLiteral("lastPage"), QStringLiteral("home")},
+        {QStringLiteral("showTray"), true},
+        {QStringLiteral("closeToTray"), true},
+        {QStringLiteral("trayClickToggles"), false},
+        {QStringLiteral("alwaysOnTop"), false},
+        {QStringLiteral("artworkColors"), true},
+        {QStringLiteral("resumeOnStart"), true},
+        {QStringLiteral("showDislike"), true},
+        {QStringLiteral("notifications"), false},
+        {QStringLiteral("karaoke"), false},
+        {QStringLiteral("sidebarCollapsed"), false},
+        {QStringLiteral("timeLeft"), false},
+    };
+    return list;
+}
+
+QString bare(const QString &id) { return id.startsWith(QLatin1String("VL")) ? id.mid(2) : id; }
+QString settingKey(const QString &name) { return QStringLiteral("app/") + name; }
+
+QVariantMap pageRoute(const char *page, const QString &browseId = {}, const QString &params = {})
+{
+    return {{QStringLiteral("page"), QString::fromLatin1(page)}, {QStringLiteral("browseId"), browseId}, {QStringLiteral("params"), params}};
+}
+
+#ifdef Q_OS_WIN
+const QString kRunKey = QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+#else
+QString autostartFile() { return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + QStringLiteral("/autostart/rutawave.desktop"); }
+#endif
+
+} // namespace
+
+App::App(Session *session, InnerTube *api, Player *player, QObject *parent)
+    : QObject(parent)
+    , m_session(session)
+    , m_api(api)
+    , m_player(player)
+{
+    const QSettings stored;
+    for (const auto &[name, fallback] : defaults()) {
+        QVariant value = stored.value(settingKey(name), fallback);
+        value.convert(fallback.metaType()); // the INI file keeps booleans as text
+        m_settings.insert(name, value);
+    }
+    connect(&m_settings, &QQmlPropertyMap::valueChanged, this, [this](const QString &name, const QVariant &value) {
+        QSettings().setValue(settingKey(name), value);
+        if (name == QLatin1String("artworkColors"))
+            updateTheme();
+    });
+    loadLanguage();
+
+    connect(session, &Session::ready, this, [this] {
+        loadAccount();
+        reloadPlaylists();
+        emit signedInChanged();
+        emit ready();
+    });
+    connect(session, &Session::identityChanged, this, [this] {
+        loadAccount();
+        reloadPlaylists();
+        emit signedInChanged();
+        emit identityChanged();
+    });
+    connect(session, &Session::expired, this, [this] { emit toast(t(QStringLiteral("Your session expired. Sign in again."))); });
+    connect(player, &Player::songChanged, this, &App::updateTheme);
+    connect(player, &Player::notice, this, [this](const QString &key) {
+        if (key == QLatin1String("Sign in to like songs"))
+            emit signInPrompt(t(key));
+        else
+            emit toast(t(key));
+    });
+    connect(player, &Player::webPromptNeeded, session, &Session::openWebPrompt);
+    connect(session, &Session::promptFinished, player, &Player::play);
+}
+
+bool App::isSignedIn() const { return m_session->isSignedIn(); }
+QString App::pageId() const { return m_session->pageId(); }
+QString App::version() const { return QCoreApplication::applicationVersion(); }
+// Wayland gives applications no say in stacking; the window manager's own rule does it there.
+bool App::canStayOnTop() const { return QGuiApplication::platformName() != QLatin1String("wayland"); }
+
+// MARK: Language
+
+void App::loadLanguage()
+{
+    m_language = m_settings.value(QStringLiteral("language")).toString();
+    if (m_language.isEmpty())
+        m_language = QLocale::system().uiLanguages().value(0).startsWith(QLatin1String("uk")) ? QStringLiteral("uk") : QStringLiteral("en");
+    m_api->setLanguage(m_language);
+    if (m_language == QLatin1String("en"))
+        return;
+    QFile file(QStringLiteral(":/i18n/%1.json").arg(m_language));
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const QJsonObject strings = QJsonDocument::fromJson(file.readAll()).object();
+    for (auto it = strings.begin(); it != strings.end(); ++it)
+        m_strings.insert(it.key(), it.value().toString());
+}
+
+QString App::t(const QString &key, const QString &a, const QString &b) const
+{
+    QString text = m_strings.value(key, key);
+    // Not arg(): a title may itself contain "%2".
+    qsizetype at = text.indexOf(QLatin1String("%2"));
+    if (at >= 0)
+        text.replace(at, 2, b);
+    at = text.indexOf(QLatin1String("%1"));
+    if (at >= 0)
+        text.replace(at, 2, a);
+    return text;
+}
+
+void App::restart()
+{
+    m_player->savePosition();
+    // The new process waits for this one to release the profile; see main.cpp.
+    QProcess::startDetached(QCoreApplication::applicationFilePath(), {QStringLiteral("--wait-for-previous")});
+    QCoreApplication::quit();
+}
+
+// MARK: Links and routes
+
+QString App::art(const QString &url, int radius) const
+{
+    return url.isEmpty() ? QString() : QStringLiteral("image://art/%1/%2").arg(radius).arg(QString::fromLatin1(QUrl::toPercentEncoding(url)));
+}
+
+QVariantMap App::route(const QString &id, const QString &params) const
+{
+    if (id == QLatin1String("FEmusic_home"))
+        return pageRoute("home");
+    if (id == QLatin1String("FEmusic_explore"))
+        return pageRoute("explore");
+    if (id == QLatin1String("FEmusic_charts"))
+        return pageRoute("charts");
+    if (id == QLatin1String("FEmusic_history"))
+        return pageRoute("history");
+    if (id == QLatin1String("VLSE") || id == QLatin1String("FEmusic_library_non_music_audio_list"))
+        return pageRoute("podcasts");
+    if (id.startsWith(QLatin1String("VL")))
+        return pageRoute("playlist", id);
+    if (id.startsWith(QLatin1String("MPSP")))
+        return pageRoute("podcast", id);
+    if (id.startsWith(QLatin1String("MPREb")))
+        return pageRoute("album", id, params);
+    // "Show all" of an artist carries params and is a browse page.
+    if (id.startsWith(QLatin1String("UC")) && params.isEmpty())
+        return pageRoute("artist", id);
+    return pageRoute("browse", id, params);
+}
+
+// Links come from outside, so anything that is not a known path or fails an id check is ignored.
+void App::openLink(const QString &raw)
+{
+    static const QRegularExpression idPattern(QStringLiteral("^[A-Za-z0-9_-]{2,128}$"));
+    const auto valid = [](const QString &id) { return idPattern.match(id).hasMatch(); };
+    const QUrl url(raw, QUrl::StrictMode);
+    QStringList path = url.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    if (url.scheme() == QLatin1String("rutawave")) {
+        // Hosts are lowercased by QUrl, which is fine: only fixed words come first.
+        if (!url.host().isEmpty())
+            path.prepend(url.host());
+    } else if (url.scheme() != QLatin1String("https") || url.host() != QLatin1String("music.youtube.com")) {
+        return;
+    }
+    emit showWindow();
+    const QUrlQuery query(url);
+    const auto value = [&query](const char *key) { return query.queryItemValue(QString::fromLatin1(key), QUrl::FullyDecoded); };
+    const QString head = path.value(0);
+    const QString id = path.value(1);
+    if (head == QLatin1String("watch")) {
+        const QString video = value("v"), list = value("list");
+        if (valid(video) && (list.isEmpty() || valid(list)))
+            m_player->playTarget({{QStringLiteral("videoId"), video}, {QStringLiteral("playlistId"), list}});
+    } else if (head == QLatin1String("playlist") && valid(value("list"))) {
+        const QString list = value("list");
+        if (list.startsWith(QLatin1String("RD")))
+            m_player->playTarget({{QStringLiteral("playlistId"), list}});
+        else
+            emit navigate(route(QStringLiteral("VL") + list));
+    } else if (head == QLatin1String("search")) {
+        const QString text = value("q").replace(QLatin1Char('+'), QLatin1Char(' ')).simplified().left(200);
+        if (!text.isEmpty())
+            emit navigate({{QStringLiteral("page"), QStringLiteral("search")}, {QStringLiteral("query"), text}});
+    } else if ((head == QLatin1String("browse") || head == QLatin1String("channel")) && valid(id)) {
+        emit navigate(route(id));
+    } else if (head == QLatin1String("podcast") && id.startsWith(QLatin1String("PL")) && valid(id)) {
+        emit navigate(route(QStringLiteral("MPSP") + id));
+    } else if (head == QLatin1String("explore") || head == QLatin1String("library") || head == QLatin1String("history") || head == QLatin1String("charts")) {
+        emit navigate({{QStringLiteral("page"), head}});
+    }
+}
+
+void App::copyLink(const QVariantMap &item)
+{
+    const QString base = QStringLiteral("https://music.youtube.com/");
+    const QString video = item.value(QStringLiteral("videoId")).toString();
+    const QString id = item.value(QStringLiteral("browseId")).toString();
+    QString link;
+    if (!video.isEmpty())
+        link = base + QStringLiteral("watch?v=") + video;
+    else if (id.startsWith(QLatin1String("VL")))
+        link = base + QStringLiteral("playlist?list=") + id.mid(2);
+    else if (id.startsWith(QLatin1String("UC")))
+        link = base + QStringLiteral("channel/") + id;
+    else if (!id.isEmpty())
+        link = base + QStringLiteral("browse/") + id;
+    if (link.isEmpty())
+        return;
+    QGuiApplication::clipboard()->setText(link);
+    emit toast(t(QStringLiteral("Link copied")));
+}
+
+// MARK: Account
+
+void App::signIn() { m_session->openSignIn(); }
+void App::signOut() { m_session->signOut(); }
+void App::selectChannel(const QString &pageId) { m_session->setPageId(pageId); }
+
+bool App::requireAccount(const QString &reason)
+{
+    if (isSignedIn())
+        return true;
+    emit signInPrompt(t(reason));
+    return false;
+}
+
+void App::loadAccount()
+{
+    m_account.clear();
+    m_channels.clear();
+    emit accountChanged();
+    if (!isSignedIn())
+        return;
+    const QString pageId = m_session->pageId();
+    m_api->read(QStringLiteral("account"), {}, this, [this, pageId](const QVariantMap &data, const QString &) {
+        if (pageId == m_session->pageId() && isSignedIn()) {
+            m_account = data;
+            emit accountChanged();
+        }
+    });
+    m_api->read(QStringLiteral("channelsOfAccount"), {}, this, [this](const QVariantMap &data, const QString &) {
+        if (isSignedIn()) {
+            m_channels = data.value(QStringLiteral("items")).toList();
+            emit accountChanged();
+        }
+    });
+}
+
+void App::reloadPlaylists()
+{
+    if (!isSignedIn()) {
+        m_playlists.clear();
+        m_playlistsFailed = false;
+        emit playlistsChanged();
+        return;
+    }
+    const auto apply = [this](const QVariantMap &data, const QString &error) {
+        if (!isSignedIn())
+            return;
+        m_playlistsFailed = !error.isEmpty();
+        if (error.isEmpty()) {
+            m_playlists.clear();
+            for (const QVariant &item : data.value(QStringLiteral("items")).toList()) {
+                const QVariantMap map = item.toMap();
+                if (map.value(QStringLiteral("kind")) == QLatin1String("playlist") && map.value(QStringLiteral("browseId")) != QLatin1String("VLSE"))
+                    m_playlists.append(map);
+            }
+        }
+        emit playlistsChanged();
+    };
+    // The library list has covers and owners; the guide is the fallback.
+    m_api->read(QStringLiteral("library"), {{QStringLiteral("browseId"), QStringLiteral("FEmusic_liked_playlists")}}, this,
+                [this, apply](const QVariantMap &data, const QString &error) {
+                    if (error.isEmpty() && !data.value(QStringLiteral("items")).toList().isEmpty())
+                        apply(data, error);
+                    else
+                        m_api->read(QStringLiteral("guide"), {}, this, apply);
+                });
+}
+
+// MARK: Library edits
+
+void App::write(const QString &endpoint, const QJsonObject &body, const QString &done, const QString &failed, std::function<void(const QVariantMap &)> then)
+{
+    m_api->write(endpoint, body, this, [=, this](const QVariantMap &data, const QString &error) {
+        const QString status = data.value(QStringLiteral("status")).toString();
+        if (error == QLatin1String("sessionEnded"))
+            return; // the session reports that itself
+        if (!error.isEmpty() || (!status.isEmpty() && status != QLatin1String("STATUS_SUCCEEDED"))) {
+            emit toast(t(error == QLatin1String("signInRequired") ? QStringLiteral("Sign in") : failed));
+            if (endpoint == QLatin1String("browse/edit_playlist"))
+                emit playlistEditFailed(QStringLiteral("VL") + body.value(QLatin1String("playlistId")).toString());
+            return;
+        }
+        if (!done.isEmpty())
+            emit toast(done);
+        if (then)
+            then(data);
+    });
+}
+
+static QString ratingEndpoint(const QString &status)
+{
+    return status == QLatin1String("LIKE") ? QStringLiteral("like/like") : status == QLatin1String("DISLIKE") ? QStringLiteral("like/dislike") : QStringLiteral("like/removelike");
+}
+
+void App::rate(const QString &videoId, const QString &status)
+{
+    if (videoId == m_player->videoId()) {
+        m_player->rate(status);
+        if (isSignedIn())
+            emit ratingChanged(videoId, status);
+        return;
+    }
+    if (!requireAccount(QStringLiteral("Sign in to like songs")))
+        return;
+    write(ratingEndpoint(status), {{QStringLiteral("target"), QJsonObject{{QStringLiteral("videoId"), videoId}}}}, {}, QStringLiteral("Couldn't update the rating"),
+          [=, this](const QVariantMap &) { emit ratingChanged(videoId, status); });
+}
+
+void App::setSaved(const QString &playlistId, bool saved)
+{
+    if (!requireAccount(QStringLiteral("Sign in to save to your library")) || playlistId.isEmpty())
+        return;
+    write(ratingEndpoint(saved ? QStringLiteral("LIKE") : QStringLiteral("INDIFFERENT")),
+          {{QStringLiteral("target"), QJsonObject{{QStringLiteral("playlistId"), bare(playlistId)}}}},
+          t(saved ? QStringLiteral("Saved to library") : QStringLiteral("Removed from library")), QStringLiteral("Couldn't update your library"),
+          [this](const QVariantMap &) { reloadPlaylists(); });
+}
+
+void App::subscribe(const QString &channelId, bool on)
+{
+    if (!requireAccount(QStringLiteral("Sign in to subscribe")))
+        return;
+    write(on ? QStringLiteral("subscription/subscribe") : QStringLiteral("subscription/unsubscribe"), {{QStringLiteral("channelIds"), QJsonArray{channelId}}}, {},
+          QStringLiteral("Couldn't update the subscription"));
+}
+
+void App::createPlaylist(const QString &title, const QString &description, const QString &privacy, const QStringList &videoIds)
+{
+    QJsonObject body{{QStringLiteral("title"), title.trimmed()}, {QStringLiteral("description"), description}, {QStringLiteral("privacyStatus"), privacy}};
+    if (!videoIds.isEmpty())
+        body[QStringLiteral("videoIds")] = QJsonArray::fromStringList(videoIds);
+    write(QStringLiteral("playlist/create"), body, videoIds.isEmpty() ? QString() : t(QStringLiteral("Added to %1"), title), QStringLiteral("Couldn't create the playlist"),
+          [this, open = videoIds.isEmpty()](const QVariantMap &data) {
+              reloadPlaylists();
+              const QString id = data.value(QStringLiteral("playlistId")).toString();
+              if (open && !id.isEmpty())
+                  emit navigate(route(QStringLiteral("VL") + id));
+          });
+}
+
+void App::deletePlaylist(const QString &playlistId)
+{
+    write(QStringLiteral("playlist/delete"), {{QStringLiteral("playlistId"), bare(playlistId)}}, {}, QStringLiteral("Couldn't update the playlist"), [=, this](const QVariantMap &) {
+        reloadPlaylists();
+        emit playlistDeleted(QStringLiteral("VL") + bare(playlistId));
+    });
+}
+
+void App::edit(const QString &playlistId, const QJsonArray &actions, const QString &done)
+{
+    write(QStringLiteral("browse/edit_playlist"), {{QStringLiteral("playlistId"), bare(playlistId)}, {QStringLiteral("actions"), actions}}, done,
+          QStringLiteral("Couldn't update the playlist"), [=, this](const QVariantMap &) { emit playlistEdited(QStringLiteral("VL") + bare(playlistId)); });
+}
+
+void App::addToPlaylist(const QString &playlistId, const QStringList &videoIds, const QString &title)
+{
+    QJsonArray actions;
+    for (const QString &id : videoIds)
+        actions.append(QJsonObject{{QStringLiteral("action"), QStringLiteral("ACTION_ADD_VIDEO")}, {QStringLiteral("addedVideoId"), id}, {QStringLiteral("dedupeOption"), QStringLiteral("DEDUPE_OPTION_SKIP")}});
+    edit(playlistId, actions, t(QStringLiteral("Added to %1"), title));
+}
+
+void App::removeFromPlaylist(const QString &playlistId, const QString &videoId, const QString &setVideoId)
+{
+    edit(playlistId, {QJsonObject{{QStringLiteral("action"), QStringLiteral("ACTION_REMOVE_VIDEO")}, {QStringLiteral("setVideoId"), setVideoId}, {QStringLiteral("removedVideoId"), videoId}}},
+         t(QStringLiteral("Removed from the playlist")));
+}
+
+void App::moveInPlaylist(const QString &playlistId, const QString &setVideoId, const QString &beforeSetVideoId)
+{
+    QJsonObject action{{QStringLiteral("action"), QStringLiteral("ACTION_MOVE_VIDEO_BEFORE")}, {QStringLiteral("setVideoId"), setVideoId}};
+    if (!beforeSetVideoId.isEmpty())
+        action[QStringLiteral("movedSetVideoIdSuccessor")] = beforeSetVideoId;
+    edit(playlistId, {action}, {});
+}
+
+void App::editPlaylist(const QString &playlistId, const QString &title, const QString &description, const QString &privacy)
+{
+    QJsonArray actions{QJsonObject{{QStringLiteral("action"), QStringLiteral("ACTION_SET_PLAYLIST_NAME")}, {QStringLiteral("playlistName"), title.trimmed()}},
+                       QJsonObject{{QStringLiteral("action"), QStringLiteral("ACTION_SET_PLAYLIST_DESCRIPTION")}, {QStringLiteral("playlistDescription"), description}}};
+    if (!privacy.isEmpty())
+        actions.append(QJsonObject{{QStringLiteral("action"), QStringLiteral("ACTION_SET_PLAYLIST_PRIVACY")}, {QStringLiteral("playlistPrivacy"), privacy}});
+    edit(playlistId, actions, t(QStringLiteral("Playlist updated")));
+    reloadPlaylists();
+}
+
+void App::removeFromHistory(const QString &feedbackToken)
+{
+    write(QStringLiteral("feedback"), {{QStringLiteral("feedbackTokens"), QJsonArray{feedbackToken}}}, t(QStringLiteral("Removed from history")),
+          QStringLiteral("Couldn't remove from history"), [this](const QVariantMap &) { emit historyEdited(); });
+}
+
+// MARK: Theme
+
+void App::setTheme(const QColor &color)
+{
+    if (color == m_themeBase)
+        return;
+    m_themeBase = color;
+    emit themeChanged();
+}
+
+// Keeps the artwork's hue and pulls saturation and brightness into a range that keeps the text readable.
+void App::updateTheme()
+{
+    const QColor neutral(0x31, 0x31, 0x31);
+    const QString artwork = m_player->artwork();
+    if (artwork.isEmpty() || !m_settings.value(QStringLiteral("artworkColors")).toBool()) {
+        setTheme(neutral);
+        return;
+    }
+    QNetworkRequest request{QUrl(ArtProvider::sized(artwork, 60))};
+    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::PreferCache);
+    QNetworkReply *reply = ArtProvider::network()->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, artwork] {
+        reply->deleteLater();
+        const QImage image = QImage::fromData(reply->readAll());
+        if (image.isNull() || artwork != m_player->artwork())
+            return;
+        const QColor average = image.scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).pixelColor(0, 0);
+        setTheme(QColor::fromHsvF(std::max(0.0f, average.hsvHueF()), std::min(average.hsvSaturationF(), 0.45f), std::clamp(average.valueF(), 0.18f, 0.28f)));
+    });
+}
+
+// MARK: Launch at login
+
+bool App::launchAtLogin() const
+{
+#ifdef Q_OS_WIN
+    return QSettings(kRunKey, QSettings::NativeFormat).contains(QStringLiteral("RutaWave"));
+#else
+    return QFile::exists(autostartFile());
+#endif
+}
+
+void App::setLaunchAtLogin(bool on)
+{
+#ifdef Q_OS_WIN
+    QSettings run(kRunKey, QSettings::NativeFormat);
+    if (on)
+        run.setValue(QStringLiteral("RutaWave"), QLatin1Char('"') + QDir::toNativeSeparators(QCoreApplication::applicationFilePath()) + QStringLiteral("\" --hidden"));
+    else
+        run.remove(QStringLiteral("RutaWave"));
+#else
+    const QString path = autostartFile();
+    if (on) {
+        QDir().mkpath(QFileInfo(path).path());
+        QFile file(path);
+        if (file.open(QIODevice::WriteOnly))
+            file.write(QStringLiteral("[Desktop Entry]\nType=Application\nName=RutaWave\nIcon=rutawave\nExec=\"%1\" --hidden\n").arg(QCoreApplication::applicationFilePath()).toUtf8());
+        else
+            emit toast(t(QStringLiteral("Couldn't change the login item")));
+    } else {
+        QFile::remove(path);
+    }
+#endif
+    emit launchAtLoginChanged();
+}

@@ -1,0 +1,110 @@
+#pragma once
+#include <QColor>
+#include <QHash>
+#include <QJsonObject>
+#include <QObject>
+#include <QQmlPropertyMap>
+#include <QStringList>
+#include <QVariantMap>
+#include <functional>
+
+class InnerTube;
+class Player;
+class Session;
+
+// The QML-facing side of everything that is not playback: account, library edits, settings, links, theme.
+class App : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool signedIn READ isSignedIn NOTIFY signedInChanged)
+    Q_PROPERTY(QVariantMap account READ account NOTIFY accountChanged)
+    Q_PROPERTY(QVariantList channels READ channels NOTIFY accountChanged)
+    Q_PROPERTY(QString pageId READ pageId NOTIFY accountChanged)
+    Q_PROPERTY(QVariantList playlists READ playlists NOTIFY playlistsChanged)
+    Q_PROPERTY(bool playlistsFailed READ playlistsFailed NOTIFY playlistsChanged)
+    Q_PROPERTY(QColor themeBase READ themeBase NOTIFY themeChanged)
+    Q_PROPERTY(QColor themeTop READ themeTop NOTIFY themeChanged)
+    Q_PROPERTY(QString version READ version CONSTANT)
+    Q_PROPERTY(bool canStayOnTop READ canStayOnTop CONSTANT)
+    Q_PROPERTY(bool launchAtLogin READ launchAtLogin WRITE setLaunchAtLogin NOTIFY launchAtLoginChanged)
+public:
+    App(Session *session, InnerTube *api, Player *player, QObject *parent = nullptr);
+
+    QQmlPropertyMap *settings() { return &m_settings; }
+    bool isSignedIn() const;
+    QVariantMap account() const { return m_account; }
+    QVariantList channels() const { return m_channels; }
+    QString pageId() const;
+    QVariantList playlists() const { return m_playlists; }
+    bool playlistsFailed() const { return m_playlistsFailed; }
+    QColor themeBase() const { return m_themeBase; }
+    QColor themeTop() const { return QColor::fromHsvF(m_themeBase.hsvHueF() < 0 ? 0 : m_themeBase.hsvHueF(), m_themeBase.hsvSaturationF(), std::min(1.0f, m_themeBase.valueF() * 1.35f)); }
+    QString version() const;
+    bool canStayOnTop() const;
+    bool launchAtLogin() const;
+    void setLaunchAtLogin(bool on);
+
+    // English is the key; %1 and %2 are replaced.
+    Q_INVOKABLE QString t(const QString &key, const QString &a = {}, const QString &b = {}) const;
+    Q_INVOKABLE QString art(const QString &url, int radius) const; // image://art source
+    Q_INVOKABLE QVariantMap route(const QString &browseId, const QString &params = {}) const;
+    Q_INVOKABLE void openLink(const QString &url);
+    Q_INVOKABLE void copyLink(const QVariantMap &item);
+    Q_INVOKABLE void restart();
+
+    Q_INVOKABLE void signIn();
+    Q_INVOKABLE void signOut();
+    Q_INVOKABLE void selectChannel(const QString &pageId);
+    // False, with a message, for a guest.
+    Q_INVOKABLE bool requireAccount(const QString &reason);
+
+    Q_INVOKABLE void rate(const QString &videoId, const QString &status);
+    Q_INVOKABLE void setSaved(const QString &playlistId, bool saved);
+    Q_INVOKABLE void subscribe(const QString &channelId, bool on);
+    Q_INVOKABLE void createPlaylist(const QString &title, const QString &description, const QString &privacy, const QStringList &videoIds);
+    Q_INVOKABLE void deletePlaylist(const QString &playlistId);
+    Q_INVOKABLE void addToPlaylist(const QString &playlistId, const QStringList &videoIds, const QString &title);
+    Q_INVOKABLE void removeFromPlaylist(const QString &playlistId, const QString &videoId, const QString &setVideoId);
+    // Puts the row before `beforeSetVideoId`, or last when that is empty.
+    Q_INVOKABLE void moveInPlaylist(const QString &playlistId, const QString &setVideoId, const QString &beforeSetVideoId);
+    Q_INVOKABLE void editPlaylist(const QString &playlistId, const QString &title, const QString &description, const QString &privacy);
+    Q_INVOKABLE void removeFromHistory(const QString &feedbackToken);
+    Q_INVOKABLE void reloadPlaylists();
+
+signals:
+    void ready(); // the session is restored, requests may start
+    void identityChanged();
+    void signedInChanged();
+    void accountChanged();
+    void playlistsChanged();
+    void themeChanged();
+    void launchAtLoginChanged();
+    void toast(const QString &text);
+    void signInPrompt(const QString &reason);
+    void navigate(const QVariantMap &route);
+    void showWindow();
+    void playlistEdited(const QString &playlistId);
+    void playlistEditFailed(const QString &playlistId);
+    void playlistDeleted(const QString &playlistId);
+    void historyEdited();
+    void ratingChanged(const QString &videoId, const QString &status);
+
+private:
+    void write(const QString &endpoint, const QJsonObject &body, const QString &done, const QString &failed, std::function<void(const QVariantMap &)> then = {});
+    void edit(const QString &playlistId, const QJsonArray &actions, const QString &done);
+    void loadLanguage();
+    void loadAccount();
+    void updateTheme();
+    void setTheme(const QColor &color);
+
+    Session *m_session;
+    InnerTube *m_api;
+    Player *m_player;
+    QQmlPropertyMap m_settings;
+    QHash<QString, QString> m_strings;
+    QString m_language;
+    QVariantMap m_account;
+    QVariantList m_channels;
+    QVariantList m_playlists;
+    bool m_playlistsFailed = false;
+    QColor m_themeBase{0x31, 0x31, 0x31};
+};

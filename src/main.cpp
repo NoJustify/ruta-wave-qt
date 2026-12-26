@@ -1,0 +1,143 @@
+#include "apirequest.h"
+#include "app.h"
+#include "artprovider.h"
+#include "innertube.h"
+#include "mediacontrols.h"
+#include "player.h"
+#include "session.h"
+#include "tray.h"
+
+#include <QApplication>
+#include <QCommandLineParser>
+#include <QIcon>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QLockFile>
+#include <QQmlApplicationEngine>
+#include <QQmlExpression>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QStandardPaths>
+#include <QDir>
+#include <QFile>
+#include <QTimer>
+
+int main(int argc, char *argv[])
+{
+    // The player page is never shown, and Chromium slows down hidden pages.
+    QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+    flags += " --disable-background-timer-throttling --disable-renderer-backgrounding --disable-features=MediaSessionService,HardwareMediaKeyHandling";
+    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags.trimmed());
+
+    QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+    QApplication qt(argc, argv);
+    QApplication::setApplicationName(QStringLiteral("rutawave"));
+    QApplication::setOrganizationName(QStringLiteral("rutawave"));
+    QApplication::setApplicationDisplayName(QStringLiteral("RutaWave"));
+    QApplication::setApplicationVersion(QStringLiteral(RUTAWAVE_VERSION));
+    QApplication::setDesktopFileName(QStringLiteral("rutawave"));
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/assets/rutawave.svg")));
+    QApplication::setQuitOnLastWindowClosed(false);
+    QQuickStyle::setStyle(QStringLiteral("Basic"));
+
+    QCommandLineParser options;
+    options.addHelpOption();
+    options.addVersionOption();
+    options.addPositionalArgument(QStringLiteral("link"), QStringLiteral("https://music.youtube.com/… or rutawave://…"), QStringLiteral("[link]"));
+    options.addOption({QStringLiteral("hidden"), QStringLiteral("Start in the tray.")});
+    options.addOption({QStringLiteral("wait-for-previous"), QStringLiteral("Wait for the running copy to quit first.")});
+    options.process(qt);
+    const QString link = options.positionalArguments().value(0);
+
+    // One copy at a time: the web profile cannot be shared. A second start hands its link over and leaves.
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    QDir().mkpath(dataDir);
+    QLockFile lock(dataDir + QStringLiteral("/lock"));
+    lock.setStaleLockTime(0);
+    const QString serverName = QStringLiteral("rutawave-") + QString::number(qHash(dataDir), 16);
+    if (!lock.tryLock(options.isSet(QStringLiteral("wait-for-previous")) ? 15000 : 100)) {
+        QLocalSocket socket;
+        socket.connectToServer(serverName);
+        if (socket.waitForConnected(2000)) {
+            socket.write(link.toUtf8() + '\n');
+            socket.waitForBytesWritten(2000);
+        }
+        return 0;
+    }
+    QLocalServer::removeServer(serverName);
+    QLocalServer server;
+    server.setSocketOptions(QLocalServer::UserAccessOption);
+    server.listen(serverName);
+
+    // Declared in dependency order, so they go away in reverse.
+    Session session;
+    InnerTube api(&session);
+    Player player(&session, &api);
+    App app(&session, &api, &player);
+    Tray tray(&app, &player);
+    ApiRequest::setApi(&api);
+
+    qmlRegisterSingletonInstance("RutaWave.Core", 1, 0, "App", &app);
+    qmlRegisterSingletonInstance("RutaWave.Core", 1, 0, "Player", &player);
+    qmlRegisterSingletonInstance("RutaWave.Core", 1, 0, "Settings", app.settings());
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("art"), new ArtProvider);
+    engine.setInitialProperties({{QStringLiteral("startHidden"), options.isSet(QStringLiteral("hidden"))}});
+    QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &qt, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
+    engine.loadFromModule("RutaWave", "Main");
+    auto *window = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    if (!window)
+        return 1;
+
+    const auto raise = [window] {
+        window->show();
+        window->raise();
+        window->requestActivate();
+    };
+    MediaControls *controls = MediaControls::create(&player, window, &qt);
+    QObject::connect(controls, &MediaControls::raiseRequested, window, raise);
+    QObject::connect(controls, &MediaControls::quitRequested, &qt, &QCoreApplication::quit);
+    QObject::connect(&app, &App::showWindow, window, raise);
+    QObject::connect(&tray, &Tray::showWindow, window, raise);
+    QObject::connect(&tray, &Tray::toggleWindow, window, [window, raise] { window->isVisible() && window->isActive() ? window->hide() : raise(); });
+    QObject::connect(&tray, &Tray::quit, &qt, &QCoreApplication::quit);
+    QObject::connect(&server, &QLocalServer::newConnection, &qt, [&server, &app, raise] {
+        QLocalSocket *socket = server.nextPendingConnection();
+        QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+        QObject::connect(socket, &QLocalSocket::readyRead, socket, [socket, &app, raise] {
+            if (!socket->canReadLine())
+                return;
+            raise();
+            if (const QString link = QString::fromUtf8(socket->readLine(4096)).trimmed(); !link.isEmpty())
+                app.openLink(link);
+        });
+    });
+    QObject::connect(&app, &App::ready, &player, [&player, &app, link] {
+        if (link.isEmpty())
+            player.resumeLast();
+        else
+            app.openLink(link);
+    });
+    QObject::connect(&qt, &QCoreApplication::aboutToQuit, &player, &Player::savePosition);
+
+#ifndef NDEBUG
+    // RUTAWAVE_SCRIPT=file drives the interface for a check. Each line is "seconds|expression" or "seconds|shot file.png".
+    if (QFile script(qEnvironmentVariable("RUTAWAVE_SCRIPT")); script.open(QIODevice::ReadOnly)) {
+        while (!script.atEnd()) {
+            const QString line = QString::fromUtf8(script.readLine()).trimmed();
+            const QString action = line.section(QLatin1Char('|'), 1);
+            QTimer::singleShot(int(line.section(QLatin1Char('|'), 0, 0).toDouble() * 1000), window, [window, action] {
+                if (action.startsWith(QLatin1String("shot "))) {
+                    window->grabWindow().save(action.mid(5));
+                    return;
+                }
+                QQmlExpression expression(qmlContext(window), window, action);
+                const QVariant value = expression.evaluate();
+                qInfo().noquote() << "script:" << action.left(60) << "->" << (expression.hasError() ? expression.error().toString() : value.toString());
+            });
+        }
+    }
+#endif
+    return qt.exec();
+}

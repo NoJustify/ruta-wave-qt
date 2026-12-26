@@ -1,0 +1,119 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import RutaWave.Core
+
+ApplicationWindow {
+    id: window
+    property bool startHidden: false
+    width: 1280
+    height: 800
+    minimumWidth: 720
+    minimumHeight: 600
+    title: Player.title ? Player.title + " — RutaWave" : "RutaWave"
+    color: Theme.base
+    flags: Qt.Window | (Settings.alwaysOnTop && App.canStayOnTop ? Qt.WindowStaysOnTopHint : 0)
+    readonly property bool typing: activeFocusItem instanceof TextInput
+    readonly property bool sidebarSlim: Settings.sidebarCollapsed || width < 1100
+
+    WindowState { window: window }
+    Component.onCompleted: if (!startHidden || !Settings.showTray) visible = true
+    onClosing: close => {
+        if (Settings.closeToTray && Settings.showTray) { close.accepted = false; window.hide() }
+        else Qt.quit();
+    }
+
+    Connections {
+        target: App
+        function onReady() {
+            Nav.ready = true;
+            if (Nav.index < 0) Nav.go(Settings.startPage === "last" ? Settings.lastPage : Settings.startPage);
+        }
+        function onNavigate(route) { Nav.open(route) }
+        function onToast(text) { toast.show(text) }
+        function onSignInPrompt(reason) { prompt.title = reason; prompt.open() }
+        function onPlaylistDeleted(id) { Nav.drop(id) }
+    }
+    Connections {
+        target: Nav
+        function onAddRequested(ids) { adder.videoIds = ids; adder.open() }
+        function onCreateRequested(ids) { creator.videoIds = ids; creator.open() }
+    }
+
+    Rectangle {
+        width: parent.width
+        height: 320
+        gradient: Gradient { GradientStop { position: 0; color: Theme.headerTop } GradientStop { position: 1; color: Theme.base } }
+    }
+    TopBar {
+        id: topBar
+        width: parent.width
+        z: 3
+        onSidebarToggled: Settings.sidebarCollapsed = !Settings.sidebarCollapsed
+        onSettingsRequested: settings.open()
+    }
+    Sidebar { id: sidebar; slim: window.sidebarSlim; anchors { top: topBar.bottom; bottom: bar.top; bottomMargin: 8 } }
+    Item {
+        anchors { left: sidebar.right; right: parent.right; top: topBar.bottom; bottom: bar.top; bottomMargin: 12 }
+        Repeater {
+            model: Nav.history
+            Loader {
+                id: slot
+                required property int index
+                required property string route
+                required property string title
+                readonly property var target: JSON.parse(route)
+                readonly property bool shown: index === Nav.index
+                anchors.fill: parent
+                visible: shown
+                focus: shown
+                // Pages far back in the history are rebuilt when needed.
+                active: Nav.ready && Math.abs(index - Nav.index) < 6
+                Component.onCompleted: {
+                    const pages = { home: "Browse", explore: "Browse", browse: "Browse", charts: "Charts", album: "Album", playlist: "Playlist", podcast: "Podcast", artist: "Artist", search: "Search", library: "Library", podcasts: "Podcasts", history: "History" };
+                    const type = (pages[target.page] ?? "Browse") + "Page";
+                    setSource(Qt.resolvedUrl(type + ".qml"), type === "BrowsePage" ? { route: target, title: title } : { route: target });
+                }
+                Binding { target: slot.item; property: "active"; value: slot.shown; when: slot.status === Loader.Ready }
+            }
+        }
+    }
+    PlayerPage {
+        width: parent.width
+        anchors { top: parent.top; bottom: bar.top; bottomMargin: 12 }
+        visible: opacity > 0
+        opacity: Nav.playerOpen ? 1 : 0
+        enabled: Nav.playerOpen
+        Behavior on opacity { NumberAnimation { duration: 160 } }
+    }
+    PlayerBar { id: bar; anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 8 } onMiniRequested: window.showMini() }
+    Toast { id: toast; z: 10; anchors { horizontalCenter: parent.horizontalCenter; bottom: bar.top; bottomMargin: 20 } }
+
+    function showMini() { mini.active = true; mini.item.show(); window.hide() }
+    function closeMini() { mini.active = false; window.show(); window.raise(); window.requestActivate() }
+    Loader { id: mini; active: false; sourceComponent: MiniPlayer { onExpandRequested: Qt.callLater(window.closeMini); onClosing: Qt.callLater(window.closeMini) } }
+    Connections { target: App; function onShowWindow() { mini.active = false } }
+
+    SettingsSheet { id: settings }
+    AddToPlaylistSheet { id: adder }
+    PlaylistEditor { id: creator; property var videoIds: []; title: App.t("New playlist"); action: App.t("Create"); onAccepted: (name, about, privacy) => App.createPlaylist(name, about, privacy, videoIds) }
+    ConfirmSheet { id: prompt; message: App.t("Sign in to create and save playlists, and to see your library."); action: App.t("Sign in"); onAccepted: App.signIn() }
+
+    Shortcut { sequence: "Space"; enabled: !window.typing; onActivated: Player.togglePlay() }
+    Shortcut { sequence: "Ctrl+Right"; enabled: !window.typing; onActivated: Player.next() }
+    Shortcut { sequence: "Ctrl+Left"; enabled: !window.typing; onActivated: Player.previous() }
+    Shortcut { sequence: "Shift+Right"; enabled: !window.typing; onActivated: Player.seekBy(10) }
+    Shortcut { sequence: "Shift+Left"; enabled: !window.typing; onActivated: Player.seekBy(-10) }
+    Shortcut { sequence: "Ctrl+Up"; onActivated: Player.setVolume(Math.min(1, Player.volume + 0.05)) }
+    Shortcut { sequence: "Ctrl+Down"; onActivated: Player.setVolume(Math.max(0, Player.volume - 0.05)) }
+    Shortcut { sequence: "M"; enabled: !window.typing; onActivated: Player.toggleMute() }
+    Shortcut { sequence: "Ctrl+L"; onActivated: Player.rate(Player.like === "LIKE" ? "INDIFFERENT" : "LIKE") }
+    Shortcut { sequences: ["Ctrl+F", "Ctrl+K"]; onActivated: topBar.search.forceActiveFocus() }
+    Shortcut { sequences: ["Alt+Left", "Back"]; onActivated: Nav.back() }
+    Shortcut { sequences: ["Alt+Right", "Forward"]; onActivated: Nav.forward() }
+    Shortcut { sequence: "Escape"; enabled: Nav.playerOpen && !window.typing; onActivated: Nav.playerOpen = false }
+    Shortcut { sequence: "Ctrl+P"; onActivated: Nav.playerOpen = !Nav.playerOpen }
+    Shortcut { sequence: "Ctrl+M"; onActivated: window.showMini() }
+    Shortcut { sequence: "Ctrl+,"; onActivated: settings.open() }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    MouseArea { anchors.fill: parent; z: 20; acceptedButtons: Qt.BackButton | Qt.ForwardButton; onClicked: mouse => mouse.button === Qt.BackButton ? Nav.back() : Nav.forward() }
+}

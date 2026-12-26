@@ -1,0 +1,72 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import RutaWave.Core
+
+// Up next. Rows are dragged by their handle.
+Item {
+    id: root
+    property var rows: []
+    property bool centered: false
+    function sync() { rows = [...Player.queue] }
+    function showCurrent() { if (Player.queueIndex >= 0) list.positionViewAtIndex(Math.max(0, Player.queueIndex - 1), ListView.Beginning) }
+    Component.onCompleted: { sync(); Qt.callLater(showCurrent) }
+    Connections {
+        target: Player
+        function onQueueChanged() { const y = list.contentY; root.sync(); list.contentY = Math.max(0, Math.min(y, Math.max(0, list.contentHeight - list.height))) }
+        function onTrackStarted() { Qt.callLater(root.showCurrent) }
+    }
+    Column {
+        id: origin
+        width: parent.width
+        visible: !!Player.details.playingFrom
+        height: visible ? implicitHeight + 12 : 0
+        Caption { text: App.t("Playing from"); font.pixelSize: 12; color: Theme.textSecondary }
+        Caption { text: Player.details.playingFrom ?? ""; font.weight: Font.DemiBold; width: parent.width }
+    }
+    ListView {
+        id: list
+        anchors { top: origin.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        cacheBuffer: 600
+        ScrollBar.vertical: ScrollBar {}
+        model: Grow { target: root.rows.length }
+        property int dragFrom: -1
+        property int dragTo: -1
+        delegate: Item {
+            id: cell
+            required property int index
+            readonly property var entry: root.rows[index] ?? ({})
+            width: list.width
+            height: 56
+            TrackRow {
+                width: parent.width - 22
+                compact: true
+                queueIndex: cell.index
+                item: ({ kind: "track", videoId: cell.entry.videoId, title: cell.entry.title, subtitle: cell.entry.artist, thumb: cell.entry.artwork, duration: cell.entry.length })
+                opacity: list.dragFrom === cell.index ? 0.4 : 1
+            }
+            Rectangle {
+                visible: list.dragFrom >= 0 && list.dragTo === cell.index && list.dragTo !== list.dragFrom
+                width: parent.width; height: 2; color: Theme.accent
+                y: list.dragTo > list.dragFrom ? parent.height - 2 : 0
+            }
+            Icon { anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter } name: "queue"; size: 16; color: Theme.textDisabled }
+            MouseArea {
+                anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+                width: 24
+                cursorShape: Qt.SizeVerCursor
+                preventStealing: true
+                onPressed: { list.dragFrom = cell.index; list.dragTo = cell.index }
+                onPositionChanged: mouse => list.dragTo = Math.max(0, Math.min(root.rows.length - 1, cell.index + Math.floor(mouse.y / cell.height)))
+                onCanceled: list.dragFrom = list.dragTo = -1
+                onReleased: {
+                    const from = list.dragFrom, to = list.dragTo;
+                    list.dragFrom = list.dragTo = -1;
+                    if (to >= 0 && to !== from) Player.moveInQueue(from, to);
+                }
+            }
+        }
+    }
+    StateView { anchors.centerIn: parent; empty: root.rows.length === 0; emptyTitle: "Your queue is empty"; emptyHint: "Play a song, or use Play next or Add to queue." }
+}

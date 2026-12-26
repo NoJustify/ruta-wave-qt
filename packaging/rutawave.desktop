@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=RutaWave
+GenericName=YouTube Music Player
+GenericName[uk]=Програвач YouTube Music
+Comment=A native YouTube Music client
+Comment[uk]=Нативний клієнт YouTube Music
+Exec=rutawave %u
+Icon=rutawave
+Categories=AudioVideo;Audio;Player;Qt;
+MimeType=x-scheme-handler/rutawave;
+StartupWMClass=rutawave
+StartupNotify=true

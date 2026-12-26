@@ -1,0 +1,179 @@
+#pragma once
+#include <QElapsedTimer>
+#include <QJsonArray>
+#include <QObject>
+#include <QPointer>
+#include <QSettings>
+#include <QTimer>
+#include <QVariantMap>
+
+class InnerTube;
+class Session;
+class QWebEnginePage;
+class PlayerPage;
+class Player;
+
+// The only object the page can reach.
+class PageBridge : public QObject {
+    Q_OBJECT
+public:
+    explicit PageBridge(Player *player, QObject *parent);
+    Q_INVOKABLE void postMessage(const QString &document, const QString &message);
+
+private:
+    Player *m_player;
+};
+
+// Drives the site's own player in a hidden web page. Commands go in through `window.__bridge`,
+// events come back over a QWebChannel. Also keeps the user's volume, repeat and shuffle across page
+// loads, resumes the last track and recovers from crashes and stalled loads.
+class Player : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString videoId READ videoId NOTIFY songChanged)
+    Q_PROPERTY(QString title READ title NOTIFY songChanged)
+    Q_PROPERTY(QString artist READ artist NOTIFY songChanged)
+    Q_PROPERTY(QString artwork READ artwork NOTIFY songChanged)
+    Q_PROPERTY(double duration READ duration NOTIFY songChanged)
+    Q_PROPERTY(bool hasSong READ hasSong NOTIFY songChanged)
+    Q_PROPERTY(QVariantMap details READ details NOTIFY detailsChanged)
+    Q_PROPERTY(double position READ position NOTIFY positionChanged)
+    Q_PROPERTY(bool paused READ isPaused NOTIFY stateChanged)
+    Q_PROPERTY(bool ready READ isReady NOTIFY stateChanged)
+    Q_PROPERTY(bool ad READ isAd NOTIFY stateChanged)
+    Q_PROPERTY(bool loading READ isLoading NOTIFY stateChanged)
+    Q_PROPERTY(double volume READ volume NOTIFY volumeChanged)
+    Q_PROPERTY(bool muted READ isMuted NOTIFY volumeChanged)
+    Q_PROPERTY(QString repeatMode READ repeatMode NOTIFY modesChanged)
+    Q_PROPERTY(bool shuffled READ isShuffled NOTIFY modesChanged)
+    Q_PROPERTY(QString like READ like NOTIFY likeChanged)
+    Q_PROPERTY(QVariantList queue READ queue NOTIFY queueChanged)
+    Q_PROPERTY(int queueIndex READ queueIndex NOTIFY queueChanged)
+public:
+    Player(Session *session, InnerTube *api, QObject *parent = nullptr);
+    ~Player() override;
+
+    QString videoId() const { return m_song.value(QStringLiteral("videoId")).toString(); }
+    QString title() const { return shown(QStringLiteral("title")); }
+    QString artist() const { return shown(QStringLiteral("artist")); }
+    QString artwork() const { return shown(QStringLiteral("artwork")); }
+    double duration() const { return m_pending.isEmpty() ? m_song.value(QStringLiteral("duration")).toDouble() : 0; }
+    bool hasSong() const { return !m_song.isEmpty() || !m_pending.isEmpty(); }
+    QVariantMap details() const { return m_details; }
+    double position() const { return m_pending.isEmpty() ? m_elapsed : 0; }
+    bool isPaused() const { return m_paused; }
+    bool isReady() const { return m_ready; }
+    bool isAd() const { return m_ad; }
+    bool isLoading() const { return m_starting || (m_buffering && !m_paused); }
+    double volume() const { return m_volume; }
+    bool isMuted() const { return m_muted; }
+    QString repeatMode() const { return m_repeat; }
+    bool isShuffled() const { return m_shuffled; }
+    QString like() const { return m_like; }
+    QVariantList queue() const { return m_queue; }
+    int queueIndex() const;
+
+    void resumeLast();
+    void savePosition();
+
+public slots:
+    // `item` is a parsed catalogue item, or a bare watch target { videoId, playlistId, params }.
+    void playItem(const QVariantMap &item);
+    void playTarget(const QVariantMap &target, const QVariantMap &preview = {}, bool shuffle = false);
+    void startRadio(const QVariantMap &item);
+    void enqueueItem(const QVariantMap &item, bool playNext);
+
+    void play();
+    void pause();
+    void togglePlay();
+    void next();
+    void previous();
+    void seek(double seconds);
+    void seekBy(double delta);
+    void setVolume(double level);
+    void toggleMute();
+    void cycleRepeat();
+    void toggleShuffle();
+    void rate(const QString &status); // LIKE, DISLIKE or INDIFFERENT
+    void jump(int index);
+    void removeFromQueue(int index);
+    void moveInQueue(int from, int to);
+
+signals:
+    void songChanged();
+    void trackStarted(); // a new track was committed by the page
+    void detailsChanged();
+    void positionChanged();
+    void seeked();
+    void stateChanged();
+    void volumeChanged();
+    void modesChanged();
+    void likeChanged();
+    void queueChanged();
+    void notice(const QString &text); // untranslated key
+    void ratingRequested(const QString &videoId, const QString &status);
+    void webPromptNeeded(const QUrl &url);
+
+private:
+    friend class PlayerPage;
+    friend class PageBridge;
+    void postMessage(const QString &document, const QString &message);
+    QString shown(const QString &key) const { return (m_pending.isEmpty() ? m_song : m_pending).value(key).toString(); }
+    void reset();
+    void ensurePage();
+    void load(const QString &videoId, const QString &playlistId, double resumeAt = -1);
+    void navigate();
+    void reload();
+    void snapshotForRestore();
+    void crashed();
+    void run(const QString &action, const QJsonArray &args = {});
+    bool command(const QString &action, const QJsonArray &args = {});
+    QJsonArray row(int index) const;
+    void handleSong(const QJsonObject &message);
+    void setPending(const QVariantMap &item);
+    void setStarting(bool starting);
+    void fetchDetails();
+    void failStart(const QString &text);
+
+    Session *m_session;
+    InnerTube *m_api;
+    QSettings m_settings;
+    PlayerPage *m_page = nullptr;
+
+    QVariantMap m_song;    // what the page plays
+    QVariantMap m_pending; // what the user picked and the page has not confirmed yet
+    QVariantMap m_details; // up-next metadata for the song
+    QVariantList m_queue;
+    int m_queueOffset = 0;
+    double m_elapsed = 0;
+    double m_volume = 1;
+    bool m_muted = false;
+    bool m_paused = true;
+    bool m_ready = false;
+    bool m_ad = false;
+    bool m_buffering = false;
+    bool m_starting = false;
+    bool m_shuffled = false;
+    QString m_repeat = QStringLiteral("NONE");
+    QString m_like = QStringLiteral("INDIFFERENT");
+
+    // The load under way
+    QString m_targetVideo;
+    QString m_targetList;
+    QString m_document;      // the page document that sends events now
+    QString m_staleDocument; // the one being replaced; its last events are dropped
+    double m_resumeAt = -1;
+    QStringList m_restoreQueue;
+    bool m_holdPause = false; // the track must stay paused once it is up
+    bool m_wantsPlay = false;
+    bool m_syncRepeat = false;
+    bool m_syncShuffle = false;
+    bool m_shuffleOnce = false;
+    int m_attempts = 0;
+    int m_requestId = 0; // the newest play request wins
+    int m_unavailable = 0;
+    QTimer m_watchdog;
+    QTimer m_skip;
+    QTimer m_stall;
+    QElapsedTimer m_playedFor;
+    double m_savedPosition = -1;
+};

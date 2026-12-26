@@ -1,0 +1,93 @@
+cmake_minimum_required(VERSION 3.21)
+project(RutaWave VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Svg WebChannel WebEngineCore WebEngineWidgets Widgets)
+qt_standard_project_setup(REQUIRES 6.8)
+
+qt_add_executable(rutawave
+  src/main.cpp
+  src/apirequest.h src/apirequest.cpp
+  src/app.h src/app.cpp
+  src/artprovider.h src/artprovider.cpp
+  src/innertube.h src/innertube.cpp
+  src/mediacontrols.h
+  src/parser.h src/parser.cpp
+  src/player.h src/player.cpp
+  src/session.h src/session.cpp
+  src/tray.h src/tray.cpp
+)
+
+set_source_files_properties(qml/Theme.qml qml/Nav.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+file(GLOB QML_FILES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS qml/*.qml qml/components/*.qml qml/pages/*.qml)
+foreach(file IN LISTS QML_FILES)
+  get_filename_component(name ${file} NAME)
+  set_source_files_properties(${file} PROPERTIES QT_RESOURCE_ALIAS ${name})
+endforeach()
+qt_add_qml_module(rutawave URI RutaWave VERSION 1.0 QML_FILES ${QML_FILES})
+qt_add_resources(rutawave app_resources PREFIX / FILES
+  js/bridge.js js/setup.js i18n/uk.json assets/rutawave.svg)
+
+target_include_directories(rutawave PRIVATE src)
+target_compile_definitions(rutawave PRIVATE RUTAWAVE_VERSION="${PROJECT_VERSION}")
+target_link_libraries(rutawave PRIVATE Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg
+  Qt6::WebChannel Qt6::WebEngineCore Qt6::WebEngineWidgets Qt6::Widgets)
+
+if(WIN32)
+  target_sources(rutawave PRIVATE src/mediacontrols_win.cpp packaging/rutawave.rc)
+  target_compile_definitions(rutawave PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_compile_options(rutawave PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
+  target_include_directories(rutawave PRIVATE assets) # the icon in rutawave.rc
+  target_link_libraries(rutawave PRIVATE windowsapp)
+  set_target_properties(rutawave PROPERTIES WIN32_EXECUTABLE TRUE)
+else()
+  find_package(Qt6 REQUIRED COMPONENTS DBus)
+  target_sources(rutawave PRIVATE src/mediacontrols_mpris.cpp)
+  target_compile_options(rutawave PRIVATE -Wall -Wextra)
+  target_link_libraries(rutawave PRIVATE Qt6::DBus)
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+  find_package(Qt6 REQUIRED COMPONENTS Test)
+  qt_add_executable(tst_parser tests/tst_parser.cpp src/parser.cpp src/parser.h)
+  target_compile_definitions(tst_parser PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+  target_link_libraries(tst_parser PRIVATE Qt6::Core Qt6::Test)
+  add_test(NAME parser COMMAND tst_parser)
+endif()
+
+include(GNUInstallDirs)
+install(TARGETS rutawave BUNDLE DESTINATION . RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(WIN32)
+  # Copies Qt, the QML modules and the web engine next to the program.
+  qt_generate_deploy_qml_app_script(TARGET rutawave OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR)
+  install(SCRIPT ${deploy_script})
+  install(FILES LICENSE DESTINATION .)
+else()
+  install(FILES packaging/rutawave.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  install(FILES assets/rutawave.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+endif()
+
+set(CPACK_PACKAGE_NAME RutaWave)
+set(CPACK_PACKAGE_VENDOR RutaWave)
+set(CPACK_PACKAGE_INSTALL_DIRECTORY RutaWave)
+set(CPACK_RESOURCE_FILE_LICENSE ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE)
+if(WIN32)
+  set(CPACK_GENERATOR ZIP NSIS)
+  set(CPACK_PACKAGE_EXECUTABLES rutawave RutaWave)
+  set(CPACK_NSIS_MUI_ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/rutawave.ico)
+  set(CPACK_NSIS_INSTALLED_ICON_NAME bin\\\\rutawave.exe)
+  set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
+  # rutawave:// links
+  set(CPACK_NSIS_EXTRA_INSTALL_COMMANDS "
+    WriteRegStr HKCR 'rutawave' '' 'URL:RutaWave'
+    WriteRegStr HKCR 'rutawave' 'URL Protocol' ''
+    WriteRegStr HKCR 'rutawave\\\\shell\\\\open\\\\command' '' '\\\"$INSTDIR\\\\bin\\\\rutawave.exe\\\" \\\"%1\\\"'")
+  set(CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS "DeleteRegKey HKCR 'rutawave'")
+endif()
+include(CPack)
