@@ -23,12 +23,22 @@
 #include <QFile>
 #include <QTimer>
 
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
 
 int main(int argc, char *argv[])
 {
+#ifdef __GLIBC__
+    // A cover is one large block. By default glibc learns to keep such blocks for reuse once the first ones are
+    // freed, and after some browsing holds a few hundred megabytes of them. A fixed threshold returns each to the system.
+    mallopt(M_MMAP_THRESHOLD, 64 * 1024);
+    mallopt(M_TRIM_THRESHOLD, 256 * 1024);
+#endif
+
     // Qt uses the token up; a second start needs it, to let the running copy come to the front.
     const QByteArray activation = qgetenv("XDG_ACTIVATION_TOKEN");
 

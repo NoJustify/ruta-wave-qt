@@ -6,6 +6,7 @@ Lighter:
 - The YouTube page loads on the first Play instead of at launch, and is dropped after ten minutes of pause. The track, position and queue come back.
 - The hidden page no longer downloads covers and fonts, asks for the smallest video, and runs no service worker.
 - An idle window no longer sometimes repaints at the full frame rate (a Qt animation timer that stayed on).
+- Memory of covers that are no longer shown goes back to the system; after some browsing the app held a few hundred megabytes of it.
 - Covers are decoded off the interface thread; downloads of covers that scrolled away are cancelled.
 
 Fixed:
