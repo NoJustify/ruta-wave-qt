@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 CatalogPage {
     id: root
@@ -8,6 +7,7 @@ CatalogPage {
     topInset: 0
     property bool subscribed: false
     onLoaded: data => subscribed = data.subscribed ?? false
+    Connections { target: App; function onSubscribeFailed(id) { if (id === root.info?.channelId) root.subscribed = !root.subscribed } }
 
     Item {
         visible: !!root.info

@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 // A titled section: a carousel of cards, a carousel of row columns, a grid, a list or link chips.
 Column {

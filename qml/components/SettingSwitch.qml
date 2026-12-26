@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import RutaWave.Core
 
 Switch {
     id: root
@@ -8,7 +7,8 @@ Switch {
     property string hint
     width: parent.width
     checked: key ? Settings[key] : false
-    onToggled: if (key) Settings[key] = checked
+    // A click replaces the binding with a value; put it back, as the setting can change elsewhere too.
+    onToggled: if (key) { Settings[key] = checked; checked = Qt.binding(() => Settings[key]) }
     indicator: Rectangle {
         x: root.width - width
         anchors.verticalCenter: parent.verticalCenter

@@ -5,6 +5,7 @@
 #include "mediacontrols.h"
 #include "player.h"
 #include "session.h"
+#include "settings.h"
 #include "tray.h"
 
 #include <QApplication>
@@ -22,8 +23,15 @@
 #include <QFile>
 #include <QTimer>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 int main(int argc, char *argv[])
 {
+    // Qt uses the token up; a second start needs it, to let the running copy come to the front.
+    const QByteArray activation = qgetenv("XDG_ACTIVATION_TOKEN");
+
     // The player page is never shown, and Chromium slows down hidden pages.
     QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
     flags += " --disable-background-timer-throttling --disable-renderer-backgrounding --disable-features=MediaSessionService,HardwareMediaKeyHandling";
@@ -59,7 +67,10 @@ int main(int argc, char *argv[])
         QLocalSocket socket;
         socket.connectToServer(serverName);
         if (socket.waitForConnected(2000)) {
-            socket.write(link.toUtf8() + '\n');
+#ifdef Q_OS_WIN
+            AllowSetForegroundWindow(ASFW_ANY);
+#endif
+            socket.write(activation + '\n' + link.toUtf8() + '\n');
             socket.waitForBytesWritten(2000);
         }
         return 0;
@@ -70,16 +81,13 @@ int main(int argc, char *argv[])
     server.listen(serverName);
 
     // Declared in dependency order, so they go away in reverse.
+    Settings settings;
     Session session;
     InnerTube api(&session);
     Player player(&session, &api);
-    App app(&session, &api, &player);
+    App app(&settings, &session, &api, &player);
     Tray tray(&app, &player);
     ApiRequest::setApi(&api);
-
-    qmlRegisterSingletonInstance("RutaWave.Core", 1, 0, "App", &app);
-    qmlRegisterSingletonInstance("RutaWave.Core", 1, 0, "Player", &player);
-    qmlRegisterSingletonInstance("RutaWave.Core", 1, 0, "Settings", app.settings());
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("art"), new ArtProvider);
@@ -90,15 +98,16 @@ int main(int argc, char *argv[])
     if (!window)
         return 1;
 
-    const auto raise = [window] {
+    QObject::connect(&app, &App::showWindow, window, [window] {
         window->show();
         window->raise();
         window->requestActivate();
-    };
+    });
+    // One way to the window, so that the mini player closes too.
+    const auto raise = [&app] { emit app.showWindow(); };
     MediaControls *controls = MediaControls::create(&player, window, &qt);
     QObject::connect(controls, &MediaControls::raiseRequested, window, raise);
     QObject::connect(controls, &MediaControls::quitRequested, &qt, &QCoreApplication::quit);
-    QObject::connect(&app, &App::showWindow, window, raise);
     QObject::connect(&tray, &Tray::showWindow, window, raise);
     QObject::connect(&tray, &Tray::toggleWindow, window, [window, raise] { window->isVisible() && window->isActive() ? window->hide() : raise(); });
     QObject::connect(&tray, &Tray::quit, &qt, &QCoreApplication::quit);
@@ -106,10 +115,15 @@ int main(int argc, char *argv[])
         QLocalSocket *socket = server.nextPendingConnection();
         QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
         QObject::connect(socket, &QLocalSocket::readyRead, socket, [socket, &app, raise] {
-            if (!socket->canReadLine())
+            // Two lines: the activation token and the link, either may be empty.
+            if (socket->bytesAvailable() > 8192)
+                socket->abort();
+            if (socket->peek(8192).count('\n') < 2)
                 return;
+            if (const QByteArray token = socket->readLine().trimmed(); !token.isEmpty())
+                qputenv("XDG_ACTIVATION_TOKEN", token); // requestActivate() takes it
             raise();
-            if (const QString link = QString::fromUtf8(socket->readLine(4096)).trimmed(); !link.isEmpty())
+            if (const QString link = QString::fromUtf8(socket->readLine()).trimmed(); !link.isEmpty())
                 app.openLink(link);
         });
     });

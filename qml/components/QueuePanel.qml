@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import RutaWave.Core
 
 // Up next. Rows are dragged by their handle.
 Item {

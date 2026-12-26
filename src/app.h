@@ -3,18 +3,23 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
-#include <QQmlPropertyMap>
 #include <QStringList>
 #include <QVariantMap>
+#include <QtQml/qqmlregistration.h>
 #include <functional>
 
 class InnerTube;
+class QJSEngine;
+class QQmlEngine;
 class Player;
 class Session;
+class Settings;
 
 // The QML-facing side of everything that is not playback: account, library edits, settings, links, theme.
 class App : public QObject {
     Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
     Q_PROPERTY(bool signedIn READ isSignedIn NOTIFY signedInChanged)
     Q_PROPERTY(QVariantMap account READ account NOTIFY accountChanged)
     Q_PROPERTY(QVariantList channels READ channels NOTIFY accountChanged)
@@ -27,9 +32,11 @@ class App : public QObject {
     Q_PROPERTY(bool canStayOnTop READ canStayOnTop CONSTANT)
     Q_PROPERTY(bool launchAtLogin READ launchAtLogin WRITE setLaunchAtLogin NOTIFY launchAtLoginChanged)
 public:
-    App(Session *session, InnerTube *api, Player *player, QObject *parent = nullptr);
+    App(Settings *settings, Session *session, InnerTube *api, Player *player, QObject *parent = nullptr);
 
-    QQmlPropertyMap *settings() { return &m_settings; }
+    static App *create(QQmlEngine *, QJSEngine *); // the one main() made
+
+    Settings *settings() const { return m_settings; }
     bool isSignedIn() const;
     QVariantMap account() const { return m_account; }
     QVariantList channels() const { return m_channels; }
@@ -50,6 +57,7 @@ public:
     Q_INVOKABLE void openLink(const QString &url);
     Q_INVOKABLE void copyLink(const QVariantMap &item);
     Q_INVOKABLE void restart();
+    Q_INVOKABLE bool hasTray() const; // the desktop shows tray icons now
 
     Q_INVOKABLE void signIn();
     Q_INVOKABLE void signOut();
@@ -87,24 +95,32 @@ signals:
     void playlistDeleted(const QString &playlistId);
     void historyEdited();
     void ratingChanged(const QString &videoId, const QString &status);
+    void saveFailed(const QString &playlistId);
+    void subscribeFailed(const QString &channelId);
 
 private:
-    void write(const QString &endpoint, const QJsonObject &body, const QString &done, const QString &failed, std::function<void(const QVariantMap &)> then = {});
-    void edit(const QString &playlistId, const QJsonArray &actions, const QString &done);
+    static inline App *s_instance = nullptr;
+    void write(const QString &endpoint, const QJsonObject &body, const QString &done, const QString &failed, std::function<void(const QVariantMap &)> then = {},
+               std::function<void()> otherwise = {});
+    void edit(const QString &playlistId, const QJsonArray &actions, const QString &done, std::function<void()> then = {});
+    void sendNextEdit();
     void loadLanguage();
     void loadAccount();
     void updateTheme();
     void setTheme(const QColor &color);
 
+    Settings *m_settings;
     Session *m_session;
     InnerTube *m_api;
     Player *m_player;
-    QQmlPropertyMap m_settings;
     QHash<QString, QString> m_strings;
     QString m_language;
     QVariantMap m_account;
     QVariantList m_channels;
     QVariantList m_playlists;
     bool m_playlistsFailed = false;
+    int m_playlistsRequest = 0;
+    QList<std::function<void()>> m_edits; // playlist edits go out one by one, in order
     QColor m_themeBase{0x31, 0x31, 0x31};
+    QString m_themeArtwork;
 };

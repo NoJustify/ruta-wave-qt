@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 // A page that shows one catalogue read and its continuations.
 ScrollPage {
@@ -45,6 +44,7 @@ ScrollPage {
             root.contentY = 0;
             root.loaded(data);
         }
+        onFailed: if (root.info) App.toast(App.t(root.failure)) // the old content stays
     }
     ApiRequest {
         id: rest

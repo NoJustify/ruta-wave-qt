@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import RutaWave.Core
 
 Sheet {
     id: root
@@ -39,7 +38,7 @@ Sheet {
                 current: Settings.startPage
                 onPicked: key => Settings.startPage = key
             }
-            SettingSwitch { text: App.t("Open at login"); checked: App.launchAtLogin; onToggled: App.launchAtLogin = checked }
+            SettingSwitch { text: App.t("Open at login"); checked: App.launchAtLogin; onToggled: { App.launchAtLogin = checked; checked = Qt.binding(() => App.launchAtLogin) } }
             SettingSwitch { key: "showTray"; text: App.t("Show in the system tray") }
             SettingSwitch { key: "closeToTray"; enabled: Settings.showTray; text: App.t("Keep playing in the tray when the window is closed") }
             SettingSwitch { key: "trayClickToggles"; enabled: Settings.showTray; text: App.t("Click the tray icon to play or pause") }
@@ -59,14 +58,14 @@ Sheet {
         Column {
             visible: root.tab === "keys"
             anchors.fill: parent
-            spacing: 9
+            spacing: 7
             Repeater {
                 model: [
                     ["Play / Pause", "Space"], ["Next", "Ctrl+→"], ["Previous", "Ctrl+←"],
                     ["Seek Forward 10 Seconds", "Shift+→"], ["Seek Back 10 Seconds", "Shift+←"],
                     ["Volume Up", "Ctrl+↑"], ["Volume Down", "Ctrl+↓"], ["Mute", "M"], ["Like", "Ctrl+L"],
                     ["Search", "Ctrl+F"], ["Back", "Alt+←"], ["Forward", "Alt+→"],
-                    ["Player Page", "Ctrl+P"], ["Mini Player", "Ctrl+M"], ["Settings…", "Ctrl+,"]
+                    ["Player Page", "Ctrl+P"], ["Mini Player", "Ctrl+M"], ["Settings…", "Ctrl+,"], ["Quit RutaWave", "Ctrl+Q"]
                 ]
                 Item {
                     required property var modelData

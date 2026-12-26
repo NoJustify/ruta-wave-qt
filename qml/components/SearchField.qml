@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import RutaWave.Core
 
 // Search with suggestions: finished queries first, then direct results.
 Field {
@@ -32,7 +31,7 @@ Field {
         id: suggest
         onDone: data => {
             if (!root.activeFocus) return;
-            root.rows = [...(data.queries ?? []).map(q => ({ query: typeof q === "string" ? q : q.text, recent: q.recent ?? false })), ...(data.items ?? []).map(i => ({ item: i }))];
+            root.rows = [...(data.recent ?? []).map(q => ({ query: q, recent: true })), ...(data.queries ?? []).map(q => ({ query: q })), ...(data.items ?? []).map(i => ({ item: i }))];
             root.picked = -1;
             root.rows.length ? popup.open() : popup.close();
         }

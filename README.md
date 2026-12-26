@@ -1,76 +1,77 @@
 # RutaWave (Qt)
 
-Клієнт YouTube Music на Qt 6 для Linux і Windows. Це порт застосунку
-[RutaWave для macOS](https://github.com/AratKruglik/ruta-wave) (автор Oleksii Kruhlyk, ліцензія MIT).
-Застосунок неофіційний і не пов’язаний із Google чи YouTube.
+**English** · [Українська](README.uk.md)
 
-Пісні грає власний плеєр music.youtube.com у прихованій вебсторінці, а весь інтерфейс нативний (QML).
-Реклама для безкоштовних акаунтів лишається. Без входу працюють головна, огляд, чарти, пошук і програвання;
-медіатека, вподобання та плейлисти потребують акаунта Google.
+[![Build](https://github.com/NoJustify/ruta-wave-qt/actions/workflows/build.yml/badge.svg)](https://github.com/NoJustify/ruta-wave-qt/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/NoJustify/ruta-wave-qt)](https://github.com/NoJustify/ruta-wave-qt/releases)
 
-Готові файли для Windows та Arch Linux: [сторінка релізів](https://github.com/NoJustify/ruta-wave-qt/releases).
+A YouTube Music client for Linux and Windows with a native Qt 6 interface. It is a port of
+[RutaWave for macOS](https://github.com/AratKruglik/ruta-wave) by Oleksii Kruhlyk (MIT).
+Unofficial, and not affiliated with Google or YouTube.
 
-**Відоме обмеження.** Без входу YouTube віддає деякі треки (зазвичай офіційне аудіо) лише до 60-ї секунди.
-Так само поводиться і звичайна сторінка music.youtube.com у Qt WebEngine. Чи знімає це вхід в акаунт, не перевірено.
+![The RutaWave home page](docs/screenshot.webp)
 
-## Збірка на Linux
+## Why not just the web app?
 
-Потрібні Qt 6.8 або новіший, CMake, Ninja та компілятор із C++20. В Arch:
+The music still comes from the site's own player, but its page exists only while it is needed. It is not loaded
+until you press Play, and it goes away after ten minutes of pause; the track, the position and the queue stay.
 
-```bash
-sudo pacman -S --needed cmake ninja qt6-base qt6-declarative qt6-svg qt6-webchannel qt6-webengine
-```
+| | RutaWave | Web app in Chrome |
+| --- | --- | --- |
+| Open, nothing playing | ≈ 175 MB | ≈ 290–460 MB |
+| Playing | ≈ 400 MB, 5 % of a core | ≈ 490 MB, 10 % of a core |
+| After a long pause | ≈ 235 MB | not measured |
+
+Arch Linux, Qt 6.12, a 1280×800 window, the same track, a clean profile without an account; anonymous and shared
+memory of all processes as counted by cgroups. Your numbers will differ.
+
+You also get media keys (MPRIS, Windows media controls), a tray icon, a mini player, lyrics with karaoke,
+and an English and Ukrainian interface. Ads for free accounts stay as they are.
+
+## Install
+
+Files are on the [releases page](https://github.com/NoJustify/ruta-wave-qt/releases).
+
+- **Windows 10/11 (64-bit):** the installer or the ZIP. They are not signed, so SmartScreen may warn you.
+- **Arch Linux:** `sudo pacman -U rutawave-qt-*.pkg.tar.zst`
+- **Other distributions:** build from source.
+
+Home, Explore, charts, search and playback work without signing in. The library, likes and playlists need a
+Google account; you sign in on Google's own page and the app never sees the password.
+
+## Known limits
+
+- Without an account YouTube sends some tracks (mostly official audio) only up to the 60th second. The plain
+  music.youtube.com page in Qt WebEngine behaves the same. Whether signing in lifts this has not been checked.
+- Signing in and editing a library have not been tested with a real account yet. On Windows only the start and
+  the home page are checked, by CI; sound, media keys and the installer are not.
+- Compared with the macOS app there is no pause during calls, automatic updates, multiple selection or undo.
+
+## Build
+
+You need Qt 6.8 or newer with WebEngine and WebChannel, CMake, Ninja and a C++20 compiler.
 
 ```bash
 cmake -S . -B build -G Ninja && cmake --build build
-```
-
-```bash
+ctest --test-dir build --output-on-failure
 ./build/rutawave
 ```
 
-В Arch зручніше зібрати пакет і поставити його через pacman:
+On Arch, `cd packaging/arch && makepkg -si` builds and installs a package of the committed state. On Windows use
+Qt **for MSVC** in the "x64 Native Tools Command Prompt" (there is no WebEngine for MinGW), pass
+`-DCMAKE_PREFIX_PATH=C:\Qt\6.8.3\msvc2022_64`, and run `cpack` in `build` for the ZIP and the installer.
 
-```bash
-cd packaging/arch && makepkg -si
-```
+## Layout
 
-Установлення без пакета, для поточного користувача, разом зі значком і пунктом меню:
-
-```bash
-cmake --install build --prefix ~/.local
-```
-
-## Збірка на Windows
-
-Потрібні Visual Studio 2022 (C++), Qt 6.8+ **для MSVC** з модулями WebEngine, WebChannel і Positioning, CMake та Ninja.
-MinGW не підходить: для нього немає Qt WebEngine. У «x64 Native Tools Command Prompt»:
-
-```bat
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\6.8.3\msvc2022_64
-cmake --build build
-cd build && cpack
-```
-
-`cpack` створює ZIP та інсталятор (для інсталятора потрібен NSIS). Те саме робить GitHub Actions
-(`.github/workflows/build.yml`), готові файли лежать в артефакті `RutaWave-windows`.
-
-## Чого немає порівняно з оригіналом
-
-- пауза на час дзвінків;
-- автоматичні оновлення;
-- вибір кількох пісень і перетягування їх на плейлист;
-- скасування та повтор дій.
-
-## Будова
-
-| Тека | Що там |
+| Folder | What is there |
 | --- | --- |
-| `src/parser` | розбір відповідей InnerTube |
-| `src/innertube`, `src/apirequest` | запити до music.youtube.com |
-| `src/session` | вебпрофіль, вхід і вихід; куки зберігає лише цей профіль |
-| `src/player`, `js/` | керування плеєром сайту |
-| `src/mediacontrols_*` | MPRIS у Linux, SMTC у Windows |
-| `src/app` | акаунт, плейлисти, налаштування, посилання |
-| `qml/` | інтерфейс |
-| `tests/` | тести розбору на збережених відповідях |
+| `src/parser`, `src/innertube`, `src/apirequest` | InnerTube requests and answers |
+| `src/session` | web profile, signing in and out; only this profile holds the cookies |
+| `src/player`, `js/` | control of the site's player in a hidden page |
+| `src/mediacontrols_*`, `src/tray` | MPRIS, Windows media controls, tray |
+| `src/app`, `src/settings` | account, playlists, links; settings |
+| `qml/` | interface |
+| `tests/` | parser tests on saved and damaged answers; player state, links, settings |
+
+Bugs and ideas are welcome in [issues](https://github.com/NoJustify/ruta-wave-qt/issues). Changes:
+[CHANGELOG.md](CHANGELOG.md). License: [MIT](LICENSE).

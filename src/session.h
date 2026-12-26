@@ -39,6 +39,7 @@ signals:
     void promptFinished();
 
 private:
+    void settle();
     void refresh();
     void openWindow(const QUrl &url, bool isSignIn);
 

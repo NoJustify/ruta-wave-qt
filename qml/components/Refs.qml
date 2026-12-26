@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 // "Artist, Artist • Album" with links to the pages; plain `fallback` when there are none.
 Row {

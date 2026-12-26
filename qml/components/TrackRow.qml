@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import RutaWave.Core
 
 // One line of a list: track, episode, or any other item in a mixed list.
 Rectangle {
@@ -37,7 +36,7 @@ Rectangle {
     HoverHandler { id: hover }
     TapHandler { onDoubleTapped: if (root.isSong) root.activate(); onTapped: { root.forceActiveFocus(Qt.MouseFocusReason); if (!root.isSong) root.activate() } }
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: root.openMenu() }
-    Loader { id: menuLoader; active: false; sourceComponent: ItemMenu { item: root.item; queueIndex: root.queueIndex; playlist: root.playlist } }
+    Loader { id: menuLoader; active: false; sourceComponent: ItemMenu { item: root.item; rating: root.queueIndex >= 0 && root.isCurrent ? Player.like : root.rating; queueIndex: root.queueIndex; playlist: root.playlist } }
     Connections {
         target: App
         function onRatingChanged(videoId, status) { if (videoId === root.item.videoId) root.rating = status }

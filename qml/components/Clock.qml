@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 // "1:23 / 4:56"; a click switches between elapsed and remaining.
 Caption {

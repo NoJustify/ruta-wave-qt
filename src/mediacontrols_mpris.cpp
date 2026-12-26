@@ -90,10 +90,8 @@ public:
     }
     void setLoop(const QString &wanted)
     {
-        static const QStringList order{QStringLiteral("None"), QStringLiteral("Playlist"), QStringLiteral("Track")};
-        const qsizetype to = order.indexOf(wanted);
-        for (qsizetype i = 0; to >= 0 && i < (to - order.indexOf(loop()) + 3) % 3; ++i)
-            m_player->cycleRepeat();
+        if (wanted == QLatin1String("None") || wanted == QLatin1String("Playlist") || wanted == QLatin1String("Track"))
+            m_player->setRepeatMode(wanted == QLatin1String("Track") ? QStringLiteral("ONE") : wanted == QLatin1String("Playlist") ? QStringLiteral("ALL") : QStringLiteral("NONE"));
     }
     bool shuffle() const { return m_player->isShuffled(); }
     void setShuffle(bool on)
@@ -104,20 +102,20 @@ public:
     double volume() const { return m_player->isMuted() ? 0 : m_player->volume(); }
     void setVolume(double level) { m_player->setVolume(level); }
     qlonglong position() const { return micro(m_player->position()); }
+    // A video id may hold '-', which an object path may not.
+    QDBusObjectPath trackId() const { return QDBusObjectPath(QStringLiteral("/rutawave/track/t") + QString::fromLatin1(m_player->videoId().toLatin1().toHex())); }
     QVariantMap metadata() const
     {
         if (!m_player->hasSong())
             return {{QStringLiteral("mpris:trackid"), QVariant::fromValue(QDBusObjectPath(QStringLiteral("/org/mpris/MediaPlayer2/TrackList/NoTrack")))}};
-        // A video id may hold '-', which an object path may not.
-        const QString track = QStringLiteral("/rutawave/track/t") + QString::fromLatin1(m_player->videoId().toLatin1().toHex());
-        QVariantMap map{{QStringLiteral("mpris:trackid"), QVariant::fromValue(QDBusObjectPath(track))},
+        QVariantMap map{{QStringLiteral("mpris:trackid"), QVariant::fromValue(trackId())},
                         {QStringLiteral("xesam:title"), m_player->title()},
                         {QStringLiteral("xesam:artist"), QStringList{m_player->artist()}},
                         {QStringLiteral("mpris:artUrl"), m_player->artwork()},
                         {QStringLiteral("xesam:url"), QStringLiteral("https://music.youtube.com/watch?v=") + m_player->videoId()}};
         if (m_player->duration() > 0)
             map[QStringLiteral("mpris:length")] = micro(m_player->duration());
-        const QString album = m_player->details().value(QStringLiteral("track")).toMap().value(QStringLiteral("album")).toMap().value(QStringLiteral("name")).toString();
+        const QString album = m_player->details().value(QStringLiteral("album")).toMap().value(QStringLiteral("name")).toString();
         if (!album.isEmpty())
             map[QStringLiteral("xesam:album")] = album;
         return map;
@@ -130,8 +128,22 @@ public slots:
     void PlayPause() { m_player->togglePlay(); }
     void Stop() { m_player->pause(); }
     void Play() { m_player->play(); }
-    void Seek(qlonglong offset) { m_player->seekBy(double(offset) / 1000000); }
-    void SetPosition(const QDBusObjectPath &, qlonglong position) { m_player->seek(double(position) / 1000000); }
+    void Seek(qlonglong offset)
+    {
+        // The specification: a seek past the end acts like Next.
+        const double to = m_player->position() + double(offset) / 1000000;
+        if (m_player->duration() > 0 && to > m_player->duration())
+            m_player->next();
+        else
+            m_player->seek(to);
+    }
+    void SetPosition(const QDBusObjectPath &track, qlonglong position)
+    {
+        // A stale track or a place outside it is ignored.
+        const double to = double(position) / 1000000;
+        if (track == trackId() && to >= 0 && to <= m_player->duration())
+            m_player->seek(to);
+    }
     void OpenUri(const QString &) { }
 
 signals:

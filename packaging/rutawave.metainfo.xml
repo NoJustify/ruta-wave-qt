@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.nojustify.rutawave</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>RutaWave</name>
+  <summary>A native YouTube Music client</summary>
+  <summary xml:lang="uk">Нативний клієнт YouTube Music</summary>
+  <developer id="io.github.nojustify">
+    <name>NoJustify</name>
+  </developer>
+  <description>
+    <p>Browse, search and play YouTube Music in a native Qt interface, with media keys, a tray icon, a mini player and lyrics. An unofficial app, not affiliated with Google or YouTube.</p>
+    <p xml:lang="uk">Огляд, пошук і програвання YouTube Music у нативному інтерфейсі Qt: медіаклавіші, трей, мініплеєр і тексти пісень. Неофіційний застосунок, не пов’язаний із Google чи YouTube.</p>
+  </description>
+  <launchable type="desktop-id">rutawave.desktop</launchable>
+  <url type="homepage">https://github.com/NoJustify/ruta-wave-qt</url>
+  <url type="bugtracker">https://github.com/NoJustify/ruta-wave-qt/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/NoJustify/ruta-wave-qt/main/docs/screenshot.webp</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.0.2" date="2026-12-26"/>
+    <release version="0.0.1" date="2026-12-26"/>
+  </releases>
+</component>

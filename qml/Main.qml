@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import RutaWave.Core
 
 ApplicationWindow {
     id: window
@@ -16,9 +15,22 @@ ApplicationWindow {
     readonly property bool sidebarSlim: Settings.sidebarCollapsed || width < 1100
 
     WindowState { window: window }
+
+    // Qt can leave its animation timer on after the last animation has stopped, and the idle window then repaints
+    // at the full frame rate. Running one more animation to its end turns the timer off.
+    property int frames: 0
+    property real nudged: 0
+    onFrameSwapped: ++frames
+    NumberAnimation { id: nudge; target: window; property: "nudged"; from: 0; to: 1; duration: 50 }
+    Timer {
+        interval: 3000; repeat: true; running: window.visible
+        onTriggered: { if (window.frames > 60) nudge.restart(); window.frames = 0 }
+    }
+
     Component.onCompleted: if (!startHidden || !Settings.showTray) visible = true
     onClosing: close => {
-        if (Settings.closeToTray && Settings.showTray) { close.accepted = false; window.hide() }
+        // Without a tray (GNOME, for one) a hidden window would be lost.
+        if (Settings.closeToTray && Settings.showTray && App.hasTray()) { close.accepted = false; window.hide() }
         else Qt.quit();
     }
 
@@ -67,7 +79,7 @@ ApplicationWindow {
                 visible: shown
                 focus: shown
                 // Pages far back in the history are rebuilt when needed.
-                active: Nav.ready && Math.abs(index - Nav.index) < 6
+                active: Nav.ready && Math.abs(index - Nav.index) < 4
                 Component.onCompleted: {
                     const pages = { home: "Browse", explore: "Browse", browse: "Browse", charts: "Charts", album: "Album", playlist: "Playlist", podcast: "Podcast", artist: "Artist", search: "Search", library: "Library", podcasts: "Podcasts", history: "History" };
                     const type = (pages[target.page] ?? "Browse") + "Page";

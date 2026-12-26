@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Window
-import RutaWave.Core
 
 // Small window that stays on top where the desktop lets it.
 Window {

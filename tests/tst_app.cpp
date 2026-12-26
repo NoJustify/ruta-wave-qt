@@ -1,0 +1,202 @@
+#include "../src/app.h"
+#include "../src/innertube.h"
+#include "../src/player.h"
+#include "../src/session.h"
+#include "../src/settings.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTest>
+
+// The player's own state, links and settings. No test waits for the network.
+class AppTest : public QObject {
+    Q_OBJECT
+
+    struct Objects {
+        Settings settings;
+        Session session;
+        InnerTube api{&session};
+        Player player{&session, &api};
+        App app{&settings, &session, &api, &player};
+    };
+    static void saveLast(double position)
+    {
+        QSettings().setValue("player/last", QVariantMap{{"videoId", "dQw4w9WgXcQ"}, {"playlistId", "PLx"}, {"position", position}, {"title", "Song"}, {"artist", "Artist"}, {"duration", 200.0}});
+    }
+
+private slots:
+    void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+    void init()
+    {
+        QSettings settings;
+        settings.clear();
+        settings.setValue("app/language", "en");
+    }
+
+    void resumeIsParked()
+    {
+        saveLast(42);
+        Objects o;
+        o.player.resumeLast();
+        QVERIFY(o.player.hasSong());
+        QCOMPARE(o.player.title(), "Song");
+        QCOMPARE(o.player.position(), 42.0);
+        QCOMPARE(o.player.duration(), 200.0);
+        QVERIFY(o.player.isPaused());
+        QVERIFY(!o.player.isLoading());
+        QVERIFY(!o.player.findChild<QObject *>("playerPage"));
+    }
+    void resumeCanBeOff()
+    {
+        saveLast(42);
+        QSettings().setValue("app/resumeOnStart", false);
+        Objects o;
+        o.player.resumeLast();
+        QVERIFY(!o.player.hasSong());
+    }
+    void seekWhileParked()
+    {
+        saveLast(42);
+        Objects o;
+        o.player.resumeLast();
+        o.player.seekBy(10);
+        QCOMPARE(o.player.position(), 52.0);
+        o.player.seekBy(-100);
+        QCOMPARE(o.player.position(), 0.0);
+        o.player.seek(9999);
+        QCOMPARE(o.player.position(), 200.0);
+        o.player.seek(qQNaN());
+        QCOMPARE(o.player.position(), 200.0);
+        QVERIFY(!o.player.findChild<QObject *>("playerPage"));
+    }
+    void playLoadsThePage()
+    {
+        saveLast(42);
+        Objects o;
+        o.player.resumeLast();
+        o.player.play();
+        QVERIFY(o.player.isLoading());
+        QVERIFY(o.player.findChild<QObject *>("playerPage"));
+        QCOMPARE(o.player.position(), 42.0);
+        o.player.pause();
+        QVERIFY(!o.player.isLoading());
+    }
+    void modesArePersistent()
+    {
+        {
+            Objects o;
+            QCOMPARE(o.player.repeatMode(), "NONE");
+            o.player.setRepeatMode("ONE");
+            o.player.toggleShuffle();
+        }
+        Objects o;
+        QCOMPARE(o.player.repeatMode(), "ONE");
+        QVERIFY(o.player.isShuffled());
+        o.player.cycleRepeat();
+        QCOMPARE(o.player.repeatMode(), "NONE");
+        o.player.cycleRepeat();
+        QCOMPARE(o.player.repeatMode(), "ALL");
+        o.player.setRepeatMode("nonsense");
+        QCOMPARE(o.player.repeatMode(), "ALL");
+    }
+    void pausedWhileThePlaylistOpens()
+    {
+        Objects o;
+        o.player.playTarget({{"playlistId", "PLx"}}, {{"title", "Picked"}});
+        QVERIFY(o.player.isLoading());
+        o.player.pause();
+        QVERIFY(!o.player.isLoading());
+        QCOMPARE(o.player.title(), "Picked");
+        o.player.play();
+        QVERIFY(o.player.isLoading());
+    }
+    void unavailableTrack()
+    {
+        Objects o;
+        QSignalSpy notices(&o.player, &Player::notice);
+        o.player.playItem({{"kind", "track"}, {"videoId", "x"}, {"available", false}});
+        QCOMPARE(notices.count(), 1);
+        QVERIFY(!o.player.hasSong());
+        o.player.playTarget({});
+        QCOMPARE(notices.count(), 2);
+    }
+
+    void links_data()
+    {
+        QTest::addColumn<QString>("link");
+        QTest::addColumn<QString>("page");
+        QTest::addColumn<QString>("argument");
+        QTest::newRow("playlist") << "https://music.youtube.com/playlist?list=PLabc" << "playlist" << "VLPLabc";
+        QTest::newRow("album") << "https://music.youtube.com/browse/MPREb_abc" << "album" << "MPREb_abc";
+        QTest::newRow("artist") << "rutawave://channel/UCabc" << "artist" << "UCabc";
+        QTest::newRow("podcast") << "https://music.youtube.com/podcast/PLabc" << "podcast" << "MPSPPLabc";
+        QTest::newRow("explore") << "rutawave://explore" << "explore" << "";
+        QTest::newRow("search") << "https://music.youtube.com/search?q=pink+floyd" << "search" << "pink floyd";
+        QTest::newRow("search with a plus") << "https://music.youtube.com/search?q=C%2B%2B+song" << "search" << "C++ song";
+        QTest::newRow("other host") << "https://example.com/playlist?list=PLabc" << "" << "";
+        QTest::newRow("not https") << "http://music.youtube.com/playlist?list=PLabc" << "" << "";
+        QTest::newRow("bad id") << "https://music.youtube.com/playlist?list=a%20b" << "" << "";
+        QTest::newRow("script") << "javascript:alert(1)" << "" << "";
+    }
+    void links()
+    {
+        QFETCH(QString, link);
+        QFETCH(QString, page);
+        QFETCH(QString, argument);
+        Objects o;
+        QSignalSpy routes(&o.app, &App::navigate);
+        o.app.openLink(link);
+        QCOMPARE(routes.count(), page.isEmpty() ? 0 : 1);
+        if (page.isEmpty())
+            return;
+        const QVariantMap route = routes.first().first().toMap();
+        QCOMPARE(route["page"].toString(), page);
+        QCOMPARE(route[page == "search" ? "query" : "browseId"].toString(), argument);
+    }
+
+    void guestIsAskedToSignIn()
+    {
+        Objects o;
+        QSignalSpy prompts(&o.app, &App::signInPrompt);
+        o.app.rate("abc", "LIKE");
+        o.app.subscribe("UCabc", true);
+        o.app.setSaved("PLabc", true);
+        QCOMPARE(prompts.count(), 3);
+    }
+    void settingsAreStored()
+    {
+        {
+            Settings settings;
+            QVERIFY(settings.showTray);
+            settings.setProperty("showTray", false);
+            settings.setProperty("startPage", "last");
+        }
+        QSettings().sync();
+        const Settings settings;
+        QVERIFY(!settings.showTray);
+        QCOMPARE(settings.startPage, "last");
+        QVERIFY(settings.closeToTray);
+    }
+    void translation()
+    {
+        QSettings().setValue("app/language", "uk");
+        Objects o;
+        QCOMPARE(o.app.t("Play"), QStringLiteral("Відтворити"));
+        QCOMPARE(o.app.t("No such key"), "No such key");
+        QVERIFY(o.app.t("Added to %1", "100%2").contains("100%2")); // a title is not a pattern
+    }
+};
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+    QApplication app(argc, argv);
+    QApplication::setApplicationName("rutawave-test");
+    QApplication::setOrganizationName("rutawave-test");
+    AppTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+#include "tst_app.moc"

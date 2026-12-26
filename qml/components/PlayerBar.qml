@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 Rectangle {
     id: root
@@ -16,7 +15,7 @@ Rectangle {
     Loader {
         id: menuLoader
         active: false
-        sourceComponent: ItemMenu { item: ({ kind: "track", videoId: Player.videoId, title: Player.title, artists: Player.details.artists ?? [], album: Player.details.album ?? null }) }
+        sourceComponent: ItemMenu { rating: Player.like; item: ({ kind: "track", videoId: Player.videoId, title: Player.title, artists: Player.details.artists ?? [], album: Player.details.album ?? null }) }
     }
     Bar {
         z: 2

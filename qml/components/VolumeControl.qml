@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 Row {
     id: root

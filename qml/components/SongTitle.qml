@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 // Title and linked artists of the current song.
 Column {

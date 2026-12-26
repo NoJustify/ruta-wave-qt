@@ -1,8 +1,10 @@
 #include "../src/parser.h"
 
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRandomGenerator>
 #include <QTest>
 
 // Expectations follow the original Swift test suite; the fixtures are the same files.
@@ -15,6 +17,27 @@ class ParserTest : public QObject {
         if (!file.open(QIODevice::ReadOnly))
             qFatal("missing fixture %s", name);
         return QJsonDocument::fromJson(file.readAll()).object();
+    }
+    static QJsonValue damaged(const QJsonValue &value, QRandomGenerator &random)
+    {
+        if (random.bounded(400) == 0) {
+            const QJsonValue wrong[] = {QJsonValue(), QJsonValue(7), QJsonValue("x"), QJsonArray(), QJsonObject(), QJsonArray{QJsonValue()}};
+            return wrong[random.bounded(6)];
+        }
+        if (value.isObject()) {
+            QJsonObject out;
+            const QJsonObject in = value.toObject();
+            for (auto it = in.begin(); it != in.end(); ++it)
+                out.insert(it.key(), damaged(it.value(), random));
+            return out;
+        }
+        if (value.isArray()) {
+            QJsonArray out;
+            for (const QJsonValue &entry : value.toArray())
+                out.append(damaged(entry, random));
+            return out;
+        }
+        return value;
     }
     static QVariantMap ok(const Parser::Result &result)
     {
@@ -170,6 +193,21 @@ private slots:
         const QVariantMap page = ok(Parser::charts(fixture("charts")));
         QVERIFY(page["countries"].toList().size() > 1);
         QVERIFY(!page["country"].toString().isEmpty());
+    }
+
+    // The answers are not under our control: whatever is missing or of another type, the parser must not crash.
+    void damagedPages()
+    {
+        using Parse = Parser::Result (*)(const QJsonValue &);
+        const std::pair<const char *, Parse> pages[] = {{"home", Parser::browse}, {"album", Parser::album}, {"artist", Parser::artist}, {"playlist", Parser::playlist},
+            {"podcast", Parser::podcast}, {"library-songs", Parser::library}, {"search", Parser::search}, {"suggestions", Parser::suggestions}, {"next-radio", Parser::watchNext},
+            {"timed-lyrics", Parser::timedLyrics}, {"lyrics", Parser::lyrics}, {"charts", Parser::charts}, {"history", Parser::history}, {"guide", Parser::guide}};
+        QRandomGenerator random(1);
+        for (const auto &[name, parse] : pages) {
+            const QJsonValue whole = fixture(name);
+            for (int round = 0; round < 60; ++round)
+                parse(damaged(whole, random));
+        }
     }
 
     void helpers()

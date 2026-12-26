@@ -2,6 +2,7 @@
 #include "player.h"
 
 #include <QTimer>
+#include <QUrl>
 #include <QWindow>
 
 #include <windows.h>
@@ -48,7 +49,6 @@ public:
         connect(player, &Player::seeked, this, &SmtcControls::updateTimeline);
         m_timer.setInterval(5000);
         connect(&m_timer, &QTimer::timeout, this, &SmtcControls::updateTimeline);
-        m_timer.start();
         updateSong();
         updateState();
     }
@@ -76,9 +76,10 @@ private:
             updater.Type(media::MediaPlaybackType::Music);
             updater.MusicProperties().Title(text(m_player->title()));
             updater.MusicProperties().Artist(text(m_player->artist()));
-            if (!m_player->artwork().isEmpty()) {
+            // Uri throws for anything it cannot parse.
+            if (const QUrl cover(m_player->artwork()); cover.isValid() && cover.scheme() == QLatin1String("https")) {
                 updater.Thumbnail(winrt::Windows::Storage::Streams::RandomAccessStreamReference::CreateFromUri(
-                    winrt::Windows::Foundation::Uri(text(m_player->artwork()))));
+                    winrt::Windows::Foundation::Uri(text(cover.toString(QUrl::FullyEncoded)))));
             }
         }
         updater.Update();
@@ -87,6 +88,10 @@ private:
 
     void updateState()
     {
+        // Windows moves the position by itself between updates; no song, no work.
+        const bool playing = m_player->hasSong() && !m_player->isPaused();
+        if (playing != m_timer.isActive())
+            playing ? m_timer.start() : m_timer.stop();
         using Status = media::MediaPlaybackStatus;
         m_controls.PlaybackStatus(!m_player->hasSong() ? Status::Closed : m_player->isPaused() ? Status::Paused : Status::Playing);
     }

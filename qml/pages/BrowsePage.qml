@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 // Home, Explore, New releases, a mood or a "Show all" page: chips and shelves.
 CatalogPage {

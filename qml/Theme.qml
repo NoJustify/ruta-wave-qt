@@ -1,6 +1,5 @@
 pragma Singleton
 import QtQuick
-import RutaWave.Core
 
 // Design tokens of the original app.
 QtObject {

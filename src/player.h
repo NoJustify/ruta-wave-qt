@@ -6,8 +6,11 @@
 #include <QSettings>
 #include <QTimer>
 #include <QVariantMap>
+#include <QtQml/qqmlregistration.h>
 
 class InnerTube;
+class QJSEngine;
+class QQmlEngine;
 class Session;
 class QWebEnginePage;
 class PlayerPage;
@@ -27,8 +30,14 @@ private:
 // Drives the site's own player in a hidden web page. Commands go in through `window.__bridge`,
 // events come back over a QWebChannel. Also keeps the user's volume, repeat and shuffle across page
 // loads, resumes the last track and recovers from crashes and stalled loads.
+//
+// The page is by far the heaviest part of the app, so it exists only while there is something to play. At
+// launch, and after a long pause, the player is "parked": the song is known, `m_resumeAt` holds the position
+// and the first command that needs the page loads it.
 class Player : public QObject {
     Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
     Q_PROPERTY(QString videoId READ videoId NOTIFY songChanged)
     Q_PROPERTY(QString title READ title NOTIFY songChanged)
     Q_PROPERTY(QString artist READ artist NOTIFY songChanged)
@@ -36,9 +45,9 @@ class Player : public QObject {
     Q_PROPERTY(double duration READ duration NOTIFY songChanged)
     Q_PROPERTY(bool hasSong READ hasSong NOTIFY songChanged)
     Q_PROPERTY(QVariantMap details READ details NOTIFY detailsChanged)
+    Q_PROPERTY(bool detailsLoading READ areDetailsLoading NOTIFY detailsChanged)
     Q_PROPERTY(double position READ position NOTIFY positionChanged)
     Q_PROPERTY(bool paused READ isPaused NOTIFY stateChanged)
-    Q_PROPERTY(bool ready READ isReady NOTIFY stateChanged)
     Q_PROPERTY(bool ad READ isAd NOTIFY stateChanged)
     Q_PROPERTY(bool loading READ isLoading NOTIFY stateChanged)
     Q_PROPERTY(double volume READ volume NOTIFY volumeChanged)
@@ -51,6 +60,7 @@ class Player : public QObject {
 public:
     Player(Session *session, InnerTube *api, QObject *parent = nullptr);
     ~Player() override;
+    static Player *create(QQmlEngine *, QJSEngine *); // the one main() made
 
     QString videoId() const { return m_song.value(QStringLiteral("videoId")).toString(); }
     QString title() const { return shown(QStringLiteral("title")); }
@@ -59,6 +69,7 @@ public:
     double duration() const { return m_pending.isEmpty() ? m_song.value(QStringLiteral("duration")).toDouble() : 0; }
     bool hasSong() const { return !m_song.isEmpty() || !m_pending.isEmpty(); }
     QVariantMap details() const { return m_details; }
+    bool areDetailsLoading() const { return m_detailsLoading; }
     double position() const { return m_pending.isEmpty() ? m_elapsed : 0; }
     bool isPaused() const { return m_paused; }
     bool isReady() const { return m_ready; }
@@ -92,6 +103,7 @@ public slots:
     void setVolume(double level);
     void toggleMute();
     void cycleRepeat();
+    void setRepeatMode(const QString &mode); // NONE, ALL or ONE
     void toggleShuffle();
     void rate(const QString &status); // LIKE, DISLIKE or INDIFFERENT
     void jump(int index);
@@ -110,10 +122,11 @@ signals:
     void likeChanged();
     void queueChanged();
     void notice(const QString &text); // untranslated key
-    void ratingRequested(const QString &videoId, const QString &status);
+    void rated(const QString &videoId, const QString &status); // also when a failed change is taken back
     void webPromptNeeded(const QUrl &url);
 
 private:
+    static inline Player *s_instance = nullptr;
     friend class PlayerPage;
     friend class PageBridge;
     void postMessage(const QString &document, const QString &message);
@@ -122,6 +135,11 @@ private:
     void ensurePage();
     void load(const QString &videoId, const QString &playlistId, double resumeAt = -1);
     void navigate();
+    void destroyPage();
+    void park();
+    void runWhenUp(const QString &action, const QJsonArray &args = {});
+    void syncRepeat();
+    void setLike(const QString &status);
     void reload();
     void snapshotForRestore();
     void crashed();
@@ -132,6 +150,7 @@ private:
     void setPending(const QVariantMap &item);
     void setStarting(bool starting);
     void fetchDetails();
+    void showQueue(const QVariantList &items);
     void failStart(const QString &text);
 
     Session *m_session;
@@ -144,6 +163,8 @@ private:
     QVariantMap m_details; // up-next metadata for the song
     QVariantList m_queue;
     int m_queueOffset = 0;
+    bool m_queueEdited = false; // differs from what the playlist alone would give
+    bool m_detailsLoading = false;
     double m_elapsed = 0;
     double m_volume = 1;
     bool m_muted = false;
@@ -163,9 +184,14 @@ private:
     QString m_staleDocument; // the one being replaced; its last events are dropped
     double m_resumeAt = -1;
     QStringList m_restoreQueue;
+    QList<std::pair<QString, QJsonArray>> m_whenUp; // commands given while the page was not up
+    bool m_resolving = false;    // a playlist's first track is being looked up
+    bool m_resolvePaused = false; // and the user pressed pause meanwhile
     bool m_holdPause = false; // the track must stay paused once it is up
     bool m_wantsPlay = false;
-    bool m_syncRepeat = false;
+    QString m_pageRepeat; // the page's own mode, brought in line with m_repeat
+    int m_repeatTries = 0;
+    QTimer m_repeatSync;
     bool m_syncShuffle = false;
     bool m_shuffleOnce = false;
     int m_attempts = 0;
@@ -174,6 +200,7 @@ private:
     QTimer m_watchdog;
     QTimer m_skip;
     QTimer m_stall;
+    QTimer m_idle;
     QElapsedTimer m_playedFor;
     double m_savedPosition = -1;
 };

@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 // Loading, failure or emptiness of a page, in the middle of it.
 Column {

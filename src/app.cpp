@@ -3,6 +3,7 @@
 #include "innertube.h"
 #include "player.h"
 #include "session.h"
+#include "settings.h"
 
 #include <QClipboard>
 #include <QCoreApplication>
@@ -11,6 +12,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
+#include <QJSEngine>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocale>
@@ -19,33 +21,12 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QSystemTrayIcon>
 #include <QUrlQuery>
 
 namespace {
 
-const QList<std::pair<QString, QVariant>> &defaults()
-{
-    static const QList<std::pair<QString, QVariant>> list{
-        {QStringLiteral("language"), QString()}, // empty follows the system
-        {QStringLiteral("startPage"), QStringLiteral("home")}, // home, explore, library, podcasts or last
-        {QStringLiteral("lastPage"), QStringLiteral("home")},
-        {QStringLiteral("showTray"), true},
-        {QStringLiteral("closeToTray"), true},
-        {QStringLiteral("trayClickToggles"), false},
-        {QStringLiteral("alwaysOnTop"), false},
-        {QStringLiteral("artworkColors"), true},
-        {QStringLiteral("resumeOnStart"), true},
-        {QStringLiteral("showDislike"), true},
-        {QStringLiteral("notifications"), false},
-        {QStringLiteral("karaoke"), false},
-        {QStringLiteral("sidebarCollapsed"), false},
-        {QStringLiteral("timeLeft"), false},
-    };
-    return list;
-}
-
 QString bare(const QString &id) { return id.startsWith(QLatin1String("VL")) ? id.mid(2) : id; }
-QString settingKey(const QString &name) { return QStringLiteral("app/") + name; }
 
 QVariantMap pageRoute(const char *page, const QString &browseId = {}, const QString &params = {})
 {
@@ -60,23 +41,15 @@ QString autostartFile() { return QStandardPaths::writableLocation(QStandardPaths
 
 } // namespace
 
-App::App(Session *session, InnerTube *api, Player *player, QObject *parent)
+App::App(Settings *settings, Session *session, InnerTube *api, Player *player, QObject *parent)
     : QObject(parent)
+    , m_settings(settings)
     , m_session(session)
     , m_api(api)
     , m_player(player)
 {
-    const QSettings stored;
-    for (const auto &[name, fallback] : defaults()) {
-        QVariant value = stored.value(settingKey(name), fallback);
-        value.convert(fallback.metaType()); // the INI file keeps booleans as text
-        m_settings.insert(name, value);
-    }
-    connect(&m_settings, &QQmlPropertyMap::valueChanged, this, [this](const QString &name, const QVariant &value) {
-        QSettings().setValue(settingKey(name), value);
-        if (name == QLatin1String("artworkColors"))
-            updateTheme();
-    });
+    s_instance = this;
+    connect(settings, &Settings::changed, this, &App::updateTheme);
     loadLanguage();
 
     connect(session, &Session::ready, this, [this] {
@@ -86,6 +59,7 @@ App::App(Session *session, InnerTube *api, Player *player, QObject *parent)
         emit ready();
     });
     connect(session, &Session::identityChanged, this, [this] {
+        m_playlists.clear();
         loadAccount();
         reloadPlaylists();
         emit signedInChanged();
@@ -93,6 +67,7 @@ App::App(Session *session, InnerTube *api, Player *player, QObject *parent)
     });
     connect(session, &Session::expired, this, [this] { emit toast(t(QStringLiteral("Your session expired. Sign in again."))); });
     connect(player, &Player::songChanged, this, &App::updateTheme);
+    connect(player, &Player::rated, this, &App::ratingChanged);
     connect(player, &Player::notice, this, [this](const QString &key) {
         if (key == QLatin1String("Sign in to like songs"))
             emit signInPrompt(t(key));
@@ -101,6 +76,12 @@ App::App(Session *session, InnerTube *api, Player *player, QObject *parent)
     });
     connect(player, &Player::webPromptNeeded, session, &Session::openWebPrompt);
     connect(session, &Session::promptFinished, player, &Player::play);
+}
+
+App *App::create(QQmlEngine *, QJSEngine *)
+{
+    QJSEngine::setObjectOwnership(s_instance, QJSEngine::CppOwnership);
+    return s_instance;
 }
 
 bool App::isSignedIn() const { return m_session->isSignedIn(); }
@@ -113,7 +94,7 @@ bool App::canStayOnTop() const { return QGuiApplication::platformName() != QLati
 
 void App::loadLanguage()
 {
-    m_language = m_settings.value(QStringLiteral("language")).toString();
+    m_language = m_settings->language;
     if (m_language.isEmpty())
         m_language = QLocale::system().uiLanguages().value(0).startsWith(QLatin1String("uk")) ? QStringLiteral("uk") : QStringLiteral("en");
     m_api->setLanguage(m_language);
@@ -139,6 +120,8 @@ QString App::t(const QString &key, const QString &a, const QString &b) const
         text.replace(at, 2, a);
     return text;
 }
+
+bool App::hasTray() const { return QSystemTrayIcon::isSystemTrayAvailable(); }
 
 void App::restart()
 {
@@ -209,7 +192,8 @@ void App::openLink(const QString &raw)
         else
             emit navigate(route(QStringLiteral("VL") + list));
     } else if (head == QLatin1String("search")) {
-        const QString text = value("q").replace(QLatin1Char('+'), QLatin1Char(' ')).simplified().left(200);
+        // '+' means a space here, but an encoded one ("C%2B%2B") is a plus.
+        const QString text = QUrl::fromPercentEncoding(query.queryItemValue(QStringLiteral("q"), QUrl::FullyEncoded).replace(QLatin1Char('+'), QLatin1String("%20")).toUtf8()).simplified().left(200);
         if (!text.isEmpty())
             emit navigate({{QStringLiteral("page"), QStringLiteral("search")}, {QStringLiteral("query"), text}});
     } else if ((head == QLatin1String("browse") || head == QLatin1String("channel")) && valid(id)) {
@@ -280,13 +264,15 @@ void App::loadAccount()
 void App::reloadPlaylists()
 {
     if (!isSignedIn()) {
+        ++m_playlistsRequest;
         m_playlists.clear();
         m_playlistsFailed = false;
         emit playlistsChanged();
         return;
     }
-    const auto apply = [this](const QVariantMap &data, const QString &error) {
-        if (!isSignedIn())
+    const int id = ++m_playlistsRequest;
+    const auto apply = [this, id](const QVariantMap &data, const QString &error) {
+        if (id != m_playlistsRequest) // a newer request, or another account
             return;
         m_playlistsFailed = !error.isEmpty();
         if (error.isEmpty()) {
@@ -311,16 +297,16 @@ void App::reloadPlaylists()
 
 // MARK: Library edits
 
-void App::write(const QString &endpoint, const QJsonObject &body, const QString &done, const QString &failed, std::function<void(const QVariantMap &)> then)
+void App::write(const QString &endpoint, const QJsonObject &body, const QString &done, const QString &failed, std::function<void(const QVariantMap &)> then,
+                std::function<void()> otherwise)
 {
     m_api->write(endpoint, body, this, [=, this](const QVariantMap &data, const QString &error) {
         const QString status = data.value(QStringLiteral("status")).toString();
-        if (error == QLatin1String("sessionEnded"))
-            return; // the session reports that itself
         if (!error.isEmpty() || (!status.isEmpty() && status != QLatin1String("STATUS_SUCCEEDED"))) {
-            emit toast(t(error == QLatin1String("signInRequired") ? QStringLiteral("Sign in") : failed));
-            if (endpoint == QLatin1String("browse/edit_playlist"))
-                emit playlistEditFailed(QStringLiteral("VL") + body.value(QLatin1String("playlistId")).toString());
+            if (error != QLatin1String("sessionEnded")) // the session reports that itself
+                emit toast(t(error == QLatin1String("signInRequired") ? QStringLiteral("Sign in") : failed));
+            if (otherwise)
+                otherwise();
             return;
         }
         if (!done.isEmpty())
@@ -339,8 +325,6 @@ void App::rate(const QString &videoId, const QString &status)
 {
     if (videoId == m_player->videoId()) {
         m_player->rate(status);
-        if (isSignedIn())
-            emit ratingChanged(videoId, status);
         return;
     }
     if (!requireAccount(QStringLiteral("Sign in to like songs")))
@@ -356,7 +340,7 @@ void App::setSaved(const QString &playlistId, bool saved)
     write(ratingEndpoint(saved ? QStringLiteral("LIKE") : QStringLiteral("INDIFFERENT")),
           {{QStringLiteral("target"), QJsonObject{{QStringLiteral("playlistId"), bare(playlistId)}}}},
           t(saved ? QStringLiteral("Saved to library") : QStringLiteral("Removed from library")), QStringLiteral("Couldn't update your library"),
-          [this](const QVariantMap &) { reloadPlaylists(); });
+          [this](const QVariantMap &) { reloadPlaylists(); }, [=, this] { emit saveFailed(playlistId); });
 }
 
 void App::subscribe(const QString &channelId, bool on)
@@ -364,7 +348,7 @@ void App::subscribe(const QString &channelId, bool on)
     if (!requireAccount(QStringLiteral("Sign in to subscribe")))
         return;
     write(on ? QStringLiteral("subscription/subscribe") : QStringLiteral("subscription/unsubscribe"), {{QStringLiteral("channelIds"), QJsonArray{channelId}}}, {},
-          QStringLiteral("Couldn't update the subscription"));
+          QStringLiteral("Couldn't update the subscription"), {}, [=, this] { emit subscribeFailed(channelId); });
 }
 
 void App::createPlaylist(const QString &title, const QString &description, const QString &privacy, const QStringList &videoIds)
@@ -389,10 +373,37 @@ void App::deletePlaylist(const QString &playlistId)
     });
 }
 
-void App::edit(const QString &playlistId, const QJsonArray &actions, const QString &done)
+void App::edit(const QString &playlistId, const QJsonArray &actions, const QString &done, std::function<void()> then)
 {
-    write(QStringLiteral("browse/edit_playlist"), {{QStringLiteral("playlistId"), bare(playlistId)}, {QStringLiteral("actions"), actions}}, done,
-          QStringLiteral("Couldn't update the playlist"), [=, this](const QVariantMap &) { emit playlistEdited(QStringLiteral("VL") + bare(playlistId)); });
+    m_edits.append([=, this] {
+        const QString page = QStringLiteral("VL") + bare(playlistId);
+        const auto next = [this] {
+            m_edits.removeFirst();
+            sendNextEdit();
+        };
+        write(QStringLiteral("browse/edit_playlist"), {{QStringLiteral("playlistId"), bare(playlistId)}, {QStringLiteral("actions"), actions}}, done,
+              QStringLiteral("Couldn't update the playlist"),
+              [=, this](const QVariantMap &) {
+                  emit playlistEdited(page);
+                  if (then)
+                      then();
+                  next();
+              },
+              [=, this] {
+                  emit playlistEditFailed(page);
+                  next();
+              });
+    });
+    if (m_edits.size() == 1)
+        sendNextEdit();
+}
+
+void App::sendNextEdit()
+{
+    if (m_edits.isEmpty())
+        return;
+    const auto send = m_edits.first(); // a copy: a refused edit removes itself at once
+    send();
 }
 
 void App::addToPlaylist(const QString &playlistId, const QStringList &videoIds, const QString &title)
@@ -423,8 +434,7 @@ void App::editPlaylist(const QString &playlistId, const QString &title, const QS
                        QJsonObject{{QStringLiteral("action"), QStringLiteral("ACTION_SET_PLAYLIST_DESCRIPTION")}, {QStringLiteral("playlistDescription"), description}}};
     if (!privacy.isEmpty())
         actions.append(QJsonObject{{QStringLiteral("action"), QStringLiteral("ACTION_SET_PLAYLIST_PRIVACY")}, {QStringLiteral("playlistPrivacy"), privacy}});
-    edit(playlistId, actions, t(QStringLiteral("Playlist updated")));
-    reloadPlaylists();
+    edit(playlistId, actions, t(QStringLiteral("Playlist updated")), [this] { reloadPlaylists(); });
 }
 
 void App::removeFromHistory(const QString &feedbackToken)
@@ -448,7 +458,10 @@ void App::updateTheme()
 {
     const QColor neutral(0x31, 0x31, 0x31);
     const QString artwork = m_player->artwork();
-    if (artwork.isEmpty() || !m_settings.value(QStringLiteral("artworkColors")).toBool()) {
+    if (artwork == m_themeArtwork && m_themeBase != neutral && m_settings->artworkColors)
+        return;
+    m_themeArtwork = artwork;
+    if (artwork.isEmpty() || !m_settings->artworkColors) {
         setTheme(neutral);
         return;
     }
@@ -458,7 +471,7 @@ void App::updateTheme()
     connect(reply, &QNetworkReply::finished, this, [this, reply, artwork] {
         reply->deleteLater();
         const QImage image = QImage::fromData(reply->readAll());
-        if (image.isNull() || artwork != m_player->artwork())
+        if (image.isNull() || artwork != m_player->artwork() || !m_settings->artworkColors)
             return;
         const QColor average = image.scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).pixelColor(0, 0);
         setTheme(QColor::fromHsvF(std::max(0.0f, average.hsvHueF()), std::min(average.hsvSaturationF(), 0.45f), std::clamp(average.valueF(), 0.18f, 0.28f)));

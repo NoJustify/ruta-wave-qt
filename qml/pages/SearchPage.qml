@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 CatalogPage {
     id: root

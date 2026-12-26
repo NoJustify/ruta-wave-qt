@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 Item {
     id: root

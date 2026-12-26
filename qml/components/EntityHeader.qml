@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 // Cover, title and actions of an album, playlist or podcast.
 Row {
@@ -15,11 +14,12 @@ Row {
     onHeaderChanged: saved = Qt.binding(() => root.header.saved ?? false)
 
     function start(shuffle) {
-        const target = shuffle ? header.shuffle : header.play;
+        const target = shuffle && header.shuffle?.playlistId ? header.shuffle : header.play;
         const preview = firstItem && !shuffle ? firstItem : ({});
         if (target && (target.playlistId || target.videoId)) Player.playTarget(target, preview, shuffle && !header.shuffle?.params);
         else if (firstItem) Player.playItem(firstItem);
     }
+    Connections { target: App; function onSaveFailed(id) { if (id === root.listId) root.saved = !root.saved } }
 
     Artwork { id: cover; width: root.width < 640 ? 160 : 240; height: width; radius: 5; url: root.header.thumb ?? "" }
     Column {

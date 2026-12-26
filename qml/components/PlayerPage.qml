@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 // The large player: artwork on the left, Up next / Lyrics / Related on the right.
 Rectangle {

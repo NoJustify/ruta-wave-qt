@@ -4,6 +4,7 @@
 #include "session.h"
 
 #include <QFile>
+#include <QJSEngine>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
@@ -13,8 +14,10 @@
 #include <QWebEngineProfile>
 #include <QWebEngineScript>
 #include <QWebEngineScriptCollection>
+#include <QWebEngineUrlRequestInterceptor>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 Q_LOGGING_CATEGORY(lcPlayer, "rutawave.player")
 
@@ -23,6 +26,10 @@ constexpr int kLoadTimeout = 20000;
 constexpr int kMaxAttempts = 2;
 constexpr int kStablePlayback = 30000;
 constexpr int kMaxEnqueue = 50;
+constexpr int kRepeatSettle = 250;
+constexpr int kRepeatCheck = 1500;
+constexpr int kParkAfter = 10 * 60 * 1000;
+const QStringList kRepeatModes{QStringLiteral("NONE"), QStringLiteral("ALL"), QStringLiteral("ONE")};
 const QString kHost = QStringLiteral("music.youtube.com");
 
 QString resource(const QString &path)
@@ -48,12 +55,29 @@ QString str(const QVariantMap &map, const char *key) { return map.value(QLatin1S
 QString bare(const QString &browseId) { return browseId.startsWith(QLatin1String("VL")) ? browseId.mid(2) : browseId; }
 } // namespace
 
+// Nobody sees the page, so its covers and fonts are not downloaded. Everything else, ads included, is left alone.
+class ArtworkBlocker : public QWebEngineUrlRequestInterceptor {
+public:
+    using QWebEngineUrlRequestInterceptor::QWebEngineUrlRequestInterceptor;
+    void interceptRequest(QWebEngineUrlRequestInfo &info) override
+    {
+        const QString host = info.requestUrl().host();
+        const auto within = [&host](QLatin1String domain) { return host == domain || (host.endsWith(domain) && host.at(host.size() - domain.size() - 1) == QLatin1Char('.')); };
+        const bool cover = info.resourceType() == QWebEngineUrlRequestInfo::ResourceTypeImage
+            && (within(QLatin1String("ytimg.com")) || within(QLatin1String("googleusercontent.com")) || within(QLatin1String("ggpht.com")));
+        if (cover || info.resourceType() == QWebEngineUrlRequestInfo::ResourceTypeFontResource)
+            info.block(true);
+    }
+};
+
 class PlayerPage : public QWebEnginePage {
 public:
     PlayerPage(QWebEngineProfile *profile, Player *player)
         : QWebEnginePage(profile, player)
         , m_player(player)
     {
+        setObjectName(QStringLiteral("playerPage"));
+        setUrlRequestInterceptor(new ArtworkBlocker(this));
     }
 
 protected:
@@ -91,6 +115,7 @@ Player::Player(Session *session, InnerTube *api, QObject *parent)
     , m_session(session)
     , m_api(api)
 {
+    s_instance = this;
     // YouTube may stop sending a track part-way, most often to guests. Say so instead of spinning for ever.
     m_stall.setSingleShot(true);
     m_stall.setInterval(12000);
@@ -103,9 +128,27 @@ Player::Player(Session *session, InnerTube *api, QObject *parent)
             m_stall.stop();
         else if (!m_stall.isActive())
             m_stall.start();
+        if (m_ready && m_paused && !m_starting && !m_ad) {
+            if (!m_idle.isActive())
+                m_idle.start();
+        } else {
+            m_idle.stop();
+        }
     });
+    m_repeatSync.setSingleShot(true);
+    connect(&m_repeatSync, &QTimer::timeout, this, &Player::syncRepeat);
+    m_idle.setSingleShot(true);
+    m_idle.setInterval(kParkAfter);
+#ifndef NDEBUG
+    if (const int seconds = qEnvironmentVariableIntValue("RUTAWAVE_PARK"); seconds > 0) // for a check
+        m_idle.setInterval(seconds * 1000);
+#endif
+    connect(&m_idle, &QTimer::timeout, this, &Player::park);
     m_volume = std::clamp(m_settings.value(QStringLiteral("player/volume"), 1.0).toDouble(), 0.0, 1.0);
     m_muted = m_settings.value(QStringLiteral("player/muted"), false).toBool();
+    if (const QString mode = m_settings.value(QStringLiteral("player/repeat")).toString(); kRepeatModes.contains(mode))
+        m_repeat = mode;
+    m_shuffled = m_settings.value(QStringLiteral("player/shuffle"), false).toBool();
     m_watchdog.setSingleShot(true);
     connect(&m_watchdog, &QTimer::timeout, this, &Player::reload);
     m_skip.setSingleShot(true);
@@ -116,6 +159,12 @@ Player::Player(Session *session, InnerTube *api, QObject *parent)
         m_settings.remove(QStringLiteral("player/last"));
         reset();
     });
+}
+
+Player *Player::create(QQmlEngine *, QJSEngine *)
+{
+    QJSEngine::setObjectOwnership(s_instance, QJSEngine::CppOwnership);
+    return s_instance;
 }
 
 Player::~Player()
@@ -156,15 +205,32 @@ void Player::ensurePage()
     });
 }
 
-void Player::reset()
+void Player::destroyPage()
 {
-    ++m_requestId;
     m_watchdog.stop();
     m_skip.stop();
     if (m_page) {
         m_page->deleteLater();
         m_page = nullptr;
     }
+    m_ready = m_buffering = m_ad = false;
+}
+
+// Gives the page's memory back; play() brings it up again at the same place.
+void Player::park()
+{
+    if (!m_page || m_song.isEmpty() || !m_pending.isEmpty() || !m_paused || m_starting || m_resolving)
+        return;
+    savePosition();
+    snapshotForRestore();
+    destroyPage();
+    emit stateChanged();
+}
+
+void Player::reset()
+{
+    ++m_requestId;
+    destroyPage();
     m_song.clear();
     m_pending.clear();
     m_details.clear();
@@ -172,7 +238,9 @@ void Player::reset()
     m_queueOffset = 0;
     m_elapsed = 0;
     m_paused = true;
-    m_ready = m_ad = m_buffering = m_starting = false;
+    m_starting = m_resolving = m_queueEdited = m_detailsLoading = false;
+    m_whenUp.clear();
+    m_attempts = 0;
     m_like = QStringLiteral("INDIFFERENT");
     m_targetVideo.clear();
     m_targetList.clear();
@@ -195,6 +263,8 @@ void Player::load(const QString &videoId, const QString &playlistId, double resu
     m_holdPause = resumeAt >= 0;
     m_wantsPlay = !m_holdPause;
     m_restoreQueue.clear();
+    m_whenUp.clear();
+    m_queueEdited = false;
     m_attempts = 0;
     m_unavailable = 0;
     m_skip.stop();
@@ -207,7 +277,8 @@ void Player::navigate()
     ensurePage();
     QUrlQuery watch;
     watch.addQueryItem(QStringLiteral("v"), m_targetVideo);
-    if (!m_targetList.isEmpty())
+    // A restored queue is added by hand; loading the playlist as well would put its tracks first.
+    if (!m_targetList.isEmpty() && m_restoreQueue.isEmpty())
         watch.addQueryItem(QStringLiteral("list"), m_targetList);
     QUrl url(QStringLiteral("https://music.youtube.com/watch"));
     url.setQuery(watch);
@@ -246,7 +317,8 @@ void Player::reload()
 void Player::failStart(const QString &text)
 {
     m_watchdog.stop();
-    m_wantsPlay = false;
+    m_wantsPlay = m_resolving = false;
+    m_whenUp.clear();
     m_pending.clear();
     m_paused = true;
     setStarting(false);
@@ -259,22 +331,23 @@ void Player::snapshotForRestore()
 {
     if (m_resumeAt >= 0)
         return;
-    m_holdPause = m_paused;
     m_wantsPlay = !m_paused;
+    m_holdPause = true; // until the saved position is reached, so nothing sounds from 0:00
     m_resumeAt = m_elapsed;
     m_restoreQueue.clear();
+    // An untouched queue comes back whole with its playlist.
+    if (!m_targetList.isEmpty() && !m_queueEdited && !m_shuffled)
+        return;
     const int current = queueIndex();
     for (int i = current + 1; current >= 0 && i < m_queue.size() && m_restoreQueue.size() < kMaxEnqueue; ++i)
         m_restoreQueue.append(str(m_queue.at(i).toMap(), "videoId"));
-    // The tail is re-added by hand, so reloading the playlist as well would put its tracks first.
-    if (!m_restoreQueue.isEmpty())
-        m_targetList.clear();
 }
 
 void Player::crashed()
 {
     qCWarning(lcPlayer) << "web process terminated";
     snapshotForRestore();
+    setStarting(m_wantsPlay);
     reload();
 }
 
@@ -296,19 +369,40 @@ bool Player::command(const QString &action, const QJsonArray &args)
     return true;
 }
 
+// Runs a command now, or loads the page for it and runs it once the song is up.
+void Player::runWhenUp(const QString &action, const QJsonArray &args)
+{
+    if (m_ready && m_resumeAt < 0) {
+        run(action, args);
+        return;
+    }
+    if (m_targetVideo.isEmpty())
+        return;
+    m_whenUp.append({action, args});
+    if (!m_watchdog.isActive()) {
+        m_attempts = 0;
+        navigate();
+    }
+}
+
 void Player::play()
 {
+    if (m_resolving) {
+        m_resolvePaused = false;
+        setStarting(true);
+        return;
+    }
     if (m_targetVideo.isEmpty())
         return;
     m_skip.stop();
     if (!m_ready || m_resumeAt >= 0) {
         // The page is not up yet, or has not sought to the saved position.
         m_wantsPlay = true;
-        m_holdPause = false;
+        m_holdPause = m_resumeAt >= 0; // handleSong() lets go after the seek
         setStarting(true);
         if (!m_watchdog.isActive()) {
             m_attempts = 0;
-            reload();
+            navigate();
         }
         return;
     }
@@ -318,7 +412,14 @@ void Player::play()
 
 void Player::pause()
 {
+    if (m_resolving) {
+        // The pick stays, and opens paused.
+        m_resolvePaused = true;
+        setStarting(false);
+        return;
+    }
     ++m_requestId; // a pick still being resolved must not sound later
+    m_skip.stop();
     if (m_starting || !m_ready) {
         m_wantsPlay = false;
         m_holdPause = true;
@@ -337,27 +438,45 @@ void Player::togglePlay()
 
 void Player::next()
 {
-    m_holdPause = false;
-    if (!m_ad)
-        command(QStringLiteral("next"));
+    if (m_ad || m_resolving)
+        return;
+    if (m_ready && m_resumeAt < 0) {
+        m_holdPause = false;
+        run(QStringLiteral("next"));
+    } else if (m_pending.isEmpty() && !m_song.isEmpty()) {
+        runWhenUp(QStringLiteral("next"));
+        setStarting(true);
+    }
 }
 
 void Player::previous()
 {
-    m_holdPause = false;
-    command(QStringLiteral("previous"));
+    if (m_ad || m_resolving)
+        return;
+    if (m_ready && m_resumeAt < 0) {
+        m_holdPause = false;
+        run(QStringLiteral("previous"));
+    } else if (m_pending.isEmpty() && !m_song.isEmpty()) {
+        seek(0);
+        play();
+    }
 }
 
 void Player::seek(double seconds)
 {
-    if (m_ad || !std::isfinite(seconds) || !command(QStringLiteral("seekTo"), {std::max(0.0, seconds)}))
+    if (m_ad || !std::isfinite(seconds) || !m_pending.isEmpty() || m_song.isEmpty())
         return;
-    m_elapsed = std::max(0.0, seconds);
+    const double at = duration() > 0 ? std::clamp(seconds, 0.0, duration()) : std::max(0.0, seconds);
+    if (m_resumeAt >= 0)
+        m_resumeAt = at; // the page is not up; it will open here
+    else if (!command(QStringLiteral("seekTo"), {at}))
+        return;
+    m_elapsed = at;
     emit positionChanged();
     emit seeked();
 }
 
-void Player::seekBy(double delta) { seek(std::min(m_elapsed + delta, duration())); }
+void Player::seekBy(double delta) { seek(m_elapsed + delta); }
 
 void Player::setVolume(double level)
 {
@@ -377,40 +496,68 @@ void Player::toggleMute()
     emit volumeChanged();
 }
 
-void Player::cycleRepeat()
+void Player::cycleRepeat() { setRepeatMode(kRepeatModes.at((kRepeatModes.indexOf(m_repeat) + 1) % kRepeatModes.size())); }
+
+void Player::setRepeatMode(const QString &mode)
 {
-    if (!command(QStringLiteral("cycleRepeat")))
+    const qsizetype wanted = kRepeatModes.indexOf(mode);
+    if (wanted < 0 || mode == m_repeat)
         return;
-    m_settings.setValue(QStringLiteral("player/repeat"),
-                        m_repeat == QLatin1String("NONE") ? QStringLiteral("ALL") : m_repeat == QLatin1String("ALL") ? QStringLiteral("ONE") : QStringLiteral("NONE"));
+    m_repeat = mode;
+    m_settings.setValue(QStringLiteral("player/repeat"), mode);
+    m_repeatTries = 0;
+    m_repeatSync.start(kRepeatSettle);
+    emit modesChanged();
+}
+
+// The user's choice wins over the page's. The site has only a button that steps through the modes, and right
+// after a load it may ignore a press, so the outcome is checked.
+void Player::syncRepeat()
+{
+    if (!m_ready || m_pageRepeat == m_repeat || !kRepeatModes.contains(m_pageRepeat) || m_repeatTries >= 5)
+        return;
+    ++m_repeatTries;
+    for (qsizetype i = (kRepeatModes.indexOf(m_repeat) - kRepeatModes.indexOf(m_pageRepeat) + 3) % 3; i > 0; --i)
+        run(QStringLiteral("cycleRepeat"));
+    m_repeatSync.start(kRepeatCheck);
 }
 
 void Player::toggleShuffle()
 {
+    m_settings.setValue(QStringLiteral("player/shuffle"), !m_shuffled);
     if (command(QStringLiteral("toggleShuffle")))
-        m_settings.setValue(QStringLiteral("player/shuffle"), !m_shuffled);
+        return; // the page reports the change
+    m_shuffled = !m_shuffled;
+    emit modesChanged();
+}
+
+void Player::setLike(const QString &status)
+{
+    if (status == m_like)
+        return;
+    m_like = status;
+    emit likeChanged();
 }
 
 void Player::rate(const QString &status)
 {
-    if (videoId().isEmpty())
+    const QString rated = videoId();
+    if (rated.isEmpty() || !m_pending.isEmpty())
         return;
     if (!m_session->isSignedIn()) {
         emit notice(QStringLiteral("Sign in to like songs"));
         return;
     }
     const QString previous = m_like;
-    const QString rated = videoId();
-    m_like = status;
-    emit likeChanged();
+    setLike(status);
+    emit this->rated(rated, status);
     m_api->write(status == QLatin1String("LIKE") ? QStringLiteral("like/like") : status == QLatin1String("DISLIKE") ? QStringLiteral("like/dislike") : QStringLiteral("like/removelike"),
                  {{QStringLiteral("target"), QJsonObject{{QStringLiteral("videoId"), rated}}}}, this, [=, this](const QVariantMap &, const QString &error) {
                      if (error.isEmpty())
                          return;
-                     if (videoId() == rated) {
-                         m_like = previous;
-                         emit likeChanged();
-                     }
+                     if (videoId() == rated)
+                         setLike(previous);
+                     emit this->rated(rated, previous);
                      emit notice(QStringLiteral("Couldn't update the rating"));
                  });
 }
@@ -438,15 +585,25 @@ QJsonArray Player::row(int index) const
 
 void Player::jump(int index)
 {
-    m_holdPause = false;
-    if (const QJsonArray args = row(index); !args.isEmpty())
-        command(QStringLiteral("jump"), args);
+    const QJsonArray args = row(index);
+    if (args.isEmpty())
+        return;
+    if (m_ready && m_resumeAt < 0) {
+        m_holdPause = false;
+        run(QStringLiteral("jump"), args);
+        return;
+    }
+    const QVariantMap entry = m_queue.at(index).toMap();
+    playTarget({{QStringLiteral("videoId"), str(entry, "videoId")}, {QStringLiteral("playlistId"), m_targetList}},
+               {{QStringLiteral("title"), str(entry, "title")}, {QStringLiteral("subtitle"), str(entry, "artist")}, {QStringLiteral("thumb"), str(entry, "artwork")}});
 }
 
 void Player::removeFromQueue(int index)
 {
-    if (const QJsonArray args = row(index); !args.isEmpty() && index != queueIndex())
-        command(QStringLiteral("remove"), args);
+    if (const QJsonArray args = row(index); !args.isEmpty() && index != queueIndex()) {
+        m_queueEdited = true;
+        runWhenUp(QStringLiteral("remove"), args);
+    }
 }
 
 void Player::moveInQueue(int from, int to)
@@ -455,7 +612,8 @@ void Player::moveInQueue(int from, int to)
     if (args.isEmpty() || from == to || to < 0 || to >= m_queue.size())
         return;
     args.append(m_queueOffset + to);
-    command(QStringLiteral("move"), args);
+    m_queueEdited = true;
+    runWhenUp(QStringLiteral("move"), args);
 }
 
 // MARK: Starting playback
@@ -526,11 +684,14 @@ void Player::playTarget(const QVariantMap &target, const QVariantMap &preview, b
     }
     setPending(preview);
     m_shuffleOnce = shuffle;
+    m_resolving = false;
     if (!videoId.isEmpty()) {
         load(videoId, list);
         return;
     }
     // A playlist-only target has no first track yet; one `next` request finds it.
+    m_resolving = true;
+    m_resolvePaused = false;
     setStarting(true);
     command(QStringLiteral("pause"));
     m_api->read(QStringLiteral("next"), target, this, [=, this](const QVariantMap &page, const QString &) {
@@ -541,7 +702,8 @@ void Player::playTarget(const QVariantMap &target, const QVariantMap &preview, b
             failStart(QStringLiteral("Couldn't play this"));
             return;
         }
-        load(str(items.first().toMap(), "videoId"), list);
+        m_resolving = false;
+        load(str(items.first().toMap(), "videoId"), list, m_resolvePaused ? 0 : -1);
     });
 }
 
@@ -568,17 +730,17 @@ void Player::startRadio(const QVariantMap &item)
 
 void Player::enqueueItem(const QVariantMap &item, bool playNext)
 {
-    if (!m_ready || m_queue.isEmpty()) {
-        if (m_song.isEmpty())
-            playItem(item); // nothing to add to: start with it
-        else
-            emit notice(QStringLiteral("Couldn't add to the queue"));
+    if (!hasSong()) {
+        playItem(item); // nothing to add to: start with it
         return;
     }
-    const QString done = playNext ? QStringLiteral("Playing next") : QStringLiteral("Added to queue");
+    const auto add = [this, playNext](const QJsonArray &ids) {
+        m_queueEdited = true;
+        runWhenUp(QStringLiteral("enqueue"), {ids, playNext});
+        emit notice(playNext ? QStringLiteral("Playing next") : QStringLiteral("Added to queue"));
+    };
     if (!str(item, "videoId").isEmpty()) {
-        run(QStringLiteral("enqueue"), {QJsonArray{str(item, "videoId")}, playNext});
-        emit notice(done);
+        add({str(item, "videoId")});
         return;
     }
     QVariantMap target = item.value(QStringLiteral("play")).toMap();
@@ -590,8 +752,8 @@ void Player::enqueueItem(const QVariantMap &item, bool playNext)
             if (ids.size() < kMaxEnqueue)
                 ids.append(str(entry.toMap(), "videoId"));
         }
-        if (!ids.isEmpty() && command(QStringLiteral("enqueue"), {ids, playNext}))
-            emit notice(done);
+        if (!ids.isEmpty())
+            add(ids);
         else
             emit notice(QStringLiteral("Couldn't add to the queue"));
     });
@@ -604,9 +766,15 @@ void Player::resumeLast()
     const QVariantMap last = m_settings.value(QStringLiteral("player/last")).toMap();
     if (!m_settings.value(QStringLiteral("app/resumeOnStart"), true).toBool() || str(last, "videoId").isEmpty() || hasSong())
         return;
-    setPending({{QStringLiteral("title"), last.value(QStringLiteral("title"))}, {QStringLiteral("subtitle"), last.value(QStringLiteral("artist"))},
-                {QStringLiteral("thumb"), last.value(QStringLiteral("artwork"))}});
-    load(str(last, "videoId"), str(last, "playlistId"), std::max(0.0, last.value(QStringLiteral("position")).toDouble()));
+    m_song = last;
+    m_targetVideo = str(last, "videoId");
+    m_targetList = str(last, "playlistId");
+    m_elapsed = m_resumeAt = std::max(0.0, last.value(QStringLiteral("position")).toDouble());
+    m_holdPause = true;
+    emit songChanged();
+    emit positionChanged();
+    emit stateChanged();
+    fetchDetails();
 }
 
 void Player::savePosition()
@@ -618,7 +786,7 @@ void Player::savePosition()
     m_settings.setValue(QStringLiteral("player/last"), QVariantMap{
         {QStringLiteral("videoId"), videoId()}, {QStringLiteral("playlistId"), m_targetList}, {QStringLiteral("position"), m_elapsed},
         {QStringLiteral("title"), m_song.value(QStringLiteral("title"))}, {QStringLiteral("artist"), m_song.value(QStringLiteral("artist"))},
-        {QStringLiteral("artwork"), m_song.value(QStringLiteral("artwork"))}});
+        {QStringLiteral("artwork"), m_song.value(QStringLiteral("artwork"))}, {QStringLiteral("duration"), m_song.value(QStringLiteral("duration"))}});
 }
 
 // MARK: Events from the page
@@ -634,7 +802,9 @@ void Player::postMessage(const QString &document, const QString &text)
 
     if (type == QLatin1String("ready")) {
         m_ready = true;
-        m_syncRepeat = m_syncShuffle = true;
+        m_syncShuffle = true;
+        m_pageRepeat.clear();
+        m_repeatTries = 0;
         run(QStringLiteral("setVolume"), {std::round(m_volume * 100)});
         run(m_muted ? QStringLiteral("mute") : QStringLiteral("unmute"));
         if (m_holdPause)
@@ -685,23 +855,11 @@ void Player::postMessage(const QString &document, const QString &text)
         const QString status = message.value(QLatin1String("status")).toString();
         const QString id = message.value(QLatin1String("videoId")).toString();
         // Guests always read INDIFFERENT; the signed-in rating comes with the track details.
-        if (id == videoId() && !m_session->isSignedIn() && status != m_like) {
-            m_like = status;
-            emit likeChanged();
-        }
+        if (id == videoId() && !m_session->isSignedIn())
+            setLike(status);
     } else if (type == QLatin1String("repeat")) {
-        static const QStringList order{QStringLiteral("NONE"), QStringLiteral("ALL"), QStringLiteral("ONE")};
-        m_repeat = message.value(QLatin1String("repeatMode")).toString();
-        if (m_syncRepeat) {
-            m_syncRepeat = false;
-            const qsizetype wanted = order.indexOf(m_settings.value(QStringLiteral("player/repeat"), QStringLiteral("NONE")).toString());
-            const qsizetype reported = order.indexOf(m_repeat);
-            if (wanted >= 0 && reported >= 0) {
-                for (qsizetype i = 0; i < (wanted - reported + 3) % 3; ++i)
-                    run(QStringLiteral("cycleRepeat"));
-            }
-        }
-        emit modesChanged();
+        m_pageRepeat = message.value(QLatin1String("repeatMode")).toString();
+        m_repeatSync.start(kRepeatSettle);
     } else if (type == QLatin1String("shuffle")) {
         m_shuffled = message.value(QLatin1String("shuffle")).toBool();
         if (m_syncShuffle) {
@@ -722,14 +880,18 @@ void Player::postMessage(const QString &document, const QString &text)
         m_buffering = message.value(QLatin1String("buffering")).toBool();
         emit stateChanged();
     } else if (type == QLatin1String("error")) {
+        const bool wasWanted = m_wantsPlay || !m_holdPause;
         m_watchdog.stop();
-        m_wantsPlay = false;
+        m_wantsPlay = m_holdPause = false;
+        m_resumeAt = -1;
+        m_whenUp.clear();
+        m_restoreQueue.clear();
         m_pending.clear();
         setStarting(false);
         emit songChanged();
         emit notice(QStringLiteral("This track is unavailable"));
         // Skip on, unless the whole queue is unavailable.
-        if (++m_unavailable < m_queue.size() && !m_holdPause)
+        if (++m_unavailable < m_queue.size() && wasWanted)
             m_skip.start();
     }
 }
@@ -765,18 +927,23 @@ void Player::handleSong(const QJsonObject &message)
     if (m_resumeAt >= 0) {
         const double at = m_resumeAt;
         m_resumeAt = -1;
-        if (id == m_targetVideo && at > 0) {
-            run(QStringLiteral("seekTo"), {at});
-            m_elapsed = at;
-        }
-        if (m_wantsPlay) // only now, so nothing sounds from 0:00
+        m_elapsed = id == m_targetVideo ? at : 0;
+        if (m_elapsed > 0)
+            run(QStringLiteral("seekTo"), {m_elapsed});
+        const bool skips = std::any_of(m_whenUp.cbegin(), m_whenUp.cend(), [](const auto &entry) { return entry.first == QLatin1String("next"); });
+        if (m_wantsPlay || skips) // only now, so nothing sounds from 0:00
+            m_holdPause = false;
+        if (m_wantsPlay && !skips)
             run(QStringLiteral("play"));
         if (!m_restoreQueue.isEmpty())
             run(QStringLiteral("append"), {QJsonArray::fromStringList(m_restoreQueue)});
+        m_queueEdited = !m_restoreQueue.isEmpty();
         m_restoreQueue.clear();
     } else {
         m_elapsed = 0;
     }
+    for (const auto &[action, args] : std::exchange(m_whenUp, {}))
+        run(action, args);
     m_targetVideo = id;
     if (!m_paused && !m_ad)
         m_starting = false;
@@ -785,35 +952,63 @@ void Player::handleSong(const QJsonObject &message)
     emit positionChanged();
     savePosition();
     if (isNew) {
-        m_like = QStringLiteral("INDIFFERENT");
-        emit likeChanged();
+        setLike(QStringLiteral("INDIFFERENT"));
         fetchDetails();
         emit trackStarted();
+    } else if (m_details.isEmpty() && !m_detailsLoading) {
+        fetchDetails();
     }
 }
 
 void Player::fetchDetails()
 {
     m_details.clear();
+    m_detailsLoading = true;
     emit detailsChanged();
     const QString id = videoId();
     m_api->read(QStringLiteral("next"), {{QStringLiteral("videoId"), id}, {QStringLiteral("playlistId"), m_targetList}}, this,
                 [this, id](const QVariantMap &page, const QString &error) {
-                    if (!error.isEmpty() || id != videoId())
+                    if (id != videoId())
                         return;
+                    m_detailsLoading = false;
+                    if (!error.isEmpty()) {
+                        emit detailsChanged();
+                        return;
+                    }
+                    const QVariantList items = page.value(QStringLiteral("items")).toList();
                     m_details = page;
                     m_details.remove(QStringLiteral("items"));
-                    for (const QVariant &entry : page.value(QStringLiteral("items")).toList()) {
+                    m_details[QStringLiteral("videoId")] = id;
+                    for (const QVariant &entry : items) {
                         const QVariantMap track = entry.toMap();
                         if (str(track, "videoId") == id) {
-                            m_details[QStringLiteral("track")] = track;
+                            m_details[QStringLiteral("artists")] = track.value(QStringLiteral("artists"));
+                            m_details[QStringLiteral("album")] = track.value(QStringLiteral("album"));
                             break;
                         }
                     }
-                    if (const QString rating = str(page, "rating"); !rating.isEmpty() && str(page, "videoId") == id && rating != m_like) {
-                        m_like = rating;
-                        emit likeChanged();
-                    }
+                    if (const QString rating = str(page, "rating"); !rating.isEmpty() && str(page, "videoId") == id)
+                        setLike(rating);
+                    if (!m_page && m_queue.isEmpty())
+                        showQueue(items);
                     emit detailsChanged();
                 });
+}
+
+// Until the page is up, Up next shows what the server would queue.
+void Player::showQueue(const QVariantList &items)
+{
+    bool found = false;
+    for (const QVariant &entry : items) {
+        const QVariantMap track = entry.toMap();
+        const QVariantList artists = track.value(QStringLiteral("artists")).toList();
+        const bool selected = !found && str(track, "videoId") == videoId();
+        found = found || selected;
+        m_queue.append(QVariantMap{{QStringLiteral("videoId"), str(track, "videoId")}, {QStringLiteral("title"), str(track, "title")},
+                                   {QStringLiteral("artist"), artists.isEmpty() ? str(track, "subtitle") : str(artists.first().toMap(), "name")},
+                                   {QStringLiteral("artwork"), str(track, "thumb")}, {QStringLiteral("length"), str(track, "duration")},
+                                   {QStringLiteral("selected"), selected}});
+    }
+    m_queueOffset = 0;
+    emit queueChanged();
 }

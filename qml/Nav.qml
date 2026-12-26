@@ -1,6 +1,5 @@
 pragma Singleton
 import QtQuick
-import RutaWave.Core
 
 // Where the user is: a history of routes, plus requests that any row or menu can raise.
 QtObject {

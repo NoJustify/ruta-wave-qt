@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 ScrollPage {
     id: root
@@ -11,5 +10,5 @@ ScrollPage {
     Component.onCompleted: load()
     ApiRequest { id: request; onDone: data => root.shelves = [...(data.shelves ?? [])] }
     Shelves { width: root.width - 12; x: -Theme.margin; shelves: root.shelves; narrow: true }
-    StateView { parent: root; anchors.centerIn: parent; loading: request.loading; error: request.error; failure: "Couldn't load Related"; empty: !request.loading && !request.error && !root.shelves.length; emptyTitle: "Nothing related for this track"; onRetry: root.load() }
+    StateView { parent: root; anchors.centerIn: parent; loading: request.loading || Player.detailsLoading; error: request.error; failure: "Couldn't load Related"; empty: !loading && !request.error && !root.shelves.length; emptyTitle: "Nothing related for this track"; onRetry: root.load() }
 }

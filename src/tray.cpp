@@ -2,6 +2,7 @@
 #include "app.h"
 #include "artprovider.h"
 #include "player.h"
+#include "settings.h"
 
 #include <QGuiApplication>
 #include <QNetworkReply>
@@ -24,7 +25,7 @@ Tray::Tray(App *app, Player *player, QObject *parent)
     m_icon.setContextMenu(&m_menu);
 
     connect(&m_icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
-        if (reason == QSystemTrayIcon::MiddleClick || (reason == QSystemTrayIcon::Trigger && m_app->settings()->value(QStringLiteral("trayClickToggles")).toBool()))
+        if (reason == QSystemTrayIcon::MiddleClick || (reason == QSystemTrayIcon::Trigger && m_app->settings()->trayClickToggles))
             m_player->togglePlay();
         else if (reason == QSystemTrayIcon::Trigger)
             emit toggleWindow();
@@ -33,7 +34,7 @@ Tray::Tray(App *app, Player *player, QObject *parent)
     connect(player, &Player::songChanged, this, &Tray::refresh);
     connect(player, &Player::stateChanged, this, &Tray::refresh);
     connect(player, &Player::trackStarted, this, &Tray::notifyTrack);
-    connect(app->settings(), &QQmlPropertyMap::valueChanged, this, &Tray::refresh);
+    connect(app->settings(), &Settings::changed, this, &Tray::refresh);
     refresh();
 }
 
@@ -44,14 +45,14 @@ void Tray::refresh()
     m_play->setText(m_app->t(m_player->isPaused() ? QStringLiteral("Play") : QStringLiteral("Pause")));
     m_icon.setToolTip(QStringLiteral("RutaWave\n") + line);
     // Notifications need the icon as well, so it stays while either is on.
-    const QQmlPropertyMap *settings = m_app->settings();
-    m_icon.setVisible(settings->value(QStringLiteral("showTray")).toBool() || settings->value(QStringLiteral("notifications")).toBool());
+    const Settings *settings = m_app->settings();
+    m_icon.setVisible(settings->showTray || settings->notifications);
 }
 
 void Tray::notifyTrack()
 {
     // No news in a track the user can already see, or one restored paused.
-    if (!m_app->settings()->value(QStringLiteral("notifications")).toBool() || m_player->isPaused() || QGuiApplication::applicationState() == Qt::ApplicationActive)
+    if (!m_app->settings()->notifications || m_player->isPaused() || QGuiApplication::applicationState() == Qt::ApplicationActive)
         return;
     const QString id = m_player->videoId();
     QNetworkReply *reply = ArtProvider::network()->get(QNetworkRequest(QUrl(ArtProvider::sized(m_player->artwork(), 128))));

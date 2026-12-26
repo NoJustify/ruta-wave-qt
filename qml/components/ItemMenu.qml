@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 // The one menu behind every ⋯ button and right click. Set `item` and call popup().
 PopupMenu {
@@ -7,6 +6,7 @@ PopupMenu {
     property var item: ({})
     property int queueIndex: -1       // set for a row of the queue
     property var playlist: null       // the own playlist page the row belongs to
+    property string rating: item.rating ?? ""
     readonly property bool isTrack: item.kind === "track"
     readonly property bool isSong: isTrack || item.kind === "episode"
     readonly property bool isList: item.kind === "album" || item.kind === "playlist"
@@ -15,7 +15,8 @@ PopupMenu {
     MenuEntry { text: App.t("Play next"); visible: root.queueIndex < 0 && (root.isSong || root.isList); onTriggered: Player.enqueueItem(root.item, true) }
     MenuEntry { text: App.t("Add to queue"); visible: root.queueIndex < 0 && (root.isSong || root.isList); onTriggered: Player.enqueueItem(root.item, false) }
     MenuEntry { text: App.t("Start radio"); visible: root.isTrack || root.isList || root.item.kind === "artist"; onTriggered: Player.startRadio(root.item) }
-    MenuEntry { text: App.t("Like"); visible: root.isTrack; onTriggered: App.rate(root.item.videoId, "LIKE") }
+    MenuEntry { text: App.t("Like"); visible: root.isTrack && root.rating !== "LIKE"; onTriggered: App.rate(root.item.videoId, "LIKE") }
+    MenuEntry { text: App.t("Remove like"); visible: root.isTrack && root.rating === "LIKE"; onTriggered: App.rate(root.item.videoId, "INDIFFERENT") }
     MenuEntry {
         text: App.t("Add to playlist…"); visible: root.isTrack
         onTriggered: if (App.requireAccount("Sign in to add songs to playlists")) Nav.addToPlaylist([root.item.videoId])

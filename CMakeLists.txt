@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(RutaWave VERSION 0.0.1 LANGUAGES CXX)
+project(RutaWave VERSION 0.0.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,6 +20,7 @@ qt_add_executable(rutawave
   src/parser.h src/parser.cpp
   src/player.h src/player.cpp
   src/session.h src/session.cpp
+  src/settings.h src/settings.cpp
   src/tray.h src/tray.cpp
 )
 
@@ -59,6 +60,18 @@ if(BUILD_TESTING)
   target_compile_definitions(tst_parser PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
   target_link_libraries(tst_parser PRIVATE Qt6::Core Qt6::Test)
   add_test(NAME parser COMMAND tst_parser)
+
+  qt_add_executable(tst_app tests/tst_app.cpp
+    src/app.h src/app.cpp src/artprovider.h src/artprovider.cpp src/innertube.h src/innertube.cpp
+    src/parser.h src/parser.cpp src/player.h src/player.cpp src/session.h src/session.cpp
+    src/settings.h src/settings.cpp)
+  qt_add_resources(tst_app test_resources PREFIX / FILES js/bridge.js js/setup.js i18n/uk.json)
+  target_link_libraries(tst_app PRIVATE Qt6::Network Qt6::Qml Qt6::Quick Qt6::Test
+    Qt6::WebChannel Qt6::WebEngineCore Qt6::WebEngineWidgets Qt6::Widgets)
+  add_test(NAME app COMMAND tst_app)
+  # The build container has no user namespaces for the engine's sandbox; the test opens no real page.
+  set_tests_properties(app PROPERTIES TIMEOUT 120
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTWEBENGINE_DISABLE_SANDBOX=1;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu")
 endif()
 
 include(GNUInstallDirs)
@@ -73,6 +86,7 @@ if(WIN32)
   include(InstallRequiredSystemLibraries)
 else()
   install(FILES packaging/rutawave.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  install(FILES packaging/rutawave.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo RENAME io.github.nojustify.rutawave.metainfo.xml)
   install(FILES assets/rutawave.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 endif()
 

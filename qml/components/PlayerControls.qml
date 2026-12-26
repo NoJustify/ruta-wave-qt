@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 // Previous, play, next; `full` adds shuffle and repeat around them.
 Row {

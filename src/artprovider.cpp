@@ -9,6 +9,7 @@
 #include <QPainterPath>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QThreadPool>
 
 QNetworkAccessManager *ArtProvider::network()
 {
@@ -48,21 +49,39 @@ public:
     }
     QQuickTextureFactory *textureFactory() const override { return QQuickTextureFactory::textureFactoryForImage(m_image); }
     QString errorString() const override { return m_error; }
+    // The cover scrolled away before it arrived.
+    void cancel() override
+    {
+        QMetaObject::invokeMethod(this, [this] {
+            if (m_reply)
+                m_reply->abort();
+        }, Qt::QueuedConnection);
+    }
 
 private:
     void start()
     {
-        QNetworkRequest request{QUrl(m_url)};
-        request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::PreferCache);
-        QNetworkReply *reply = ArtProvider::network()->get(request);
-        connect(reply, &QNetworkReply::finished, this, [this, reply] {
-            reply->deleteLater();
-            const QImage source = QImage::fromData(reply->readAll());
-            if (source.isNull())
-                m_error = QStringLiteral("no image");
-            else
-                m_image = shape(source);
+        const QUrl url(m_url);
+        if (url.scheme() != QLatin1String("https")) {
+            m_error = QStringLiteral("no image");
             emit finished();
+            return;
+        }
+        QNetworkRequest request{url};
+        request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::PreferCache);
+        m_reply = ArtProvider::network()->get(request);
+        connect(m_reply, &QNetworkReply::finished, this, [this] {
+            m_reply->deleteLater();
+            const QByteArray data = m_reply->error() == QNetworkReply::NoError ? m_reply->readAll() : QByteArray();
+            m_reply = nullptr;
+            // Decoding and scaling a page of covers would stall the interface. The engine keeps this object until finished().
+            QThreadPool::globalInstance()->start([this, data] {
+                if (const QImage source = QImage::fromData(data); source.isNull())
+                    m_error = QStringLiteral("no image");
+                else
+                    m_image = shape(source);
+                emit finished();
+            });
         });
     }
 
@@ -74,7 +93,7 @@ private:
         QPainter painter(&out);
         painter.setRenderHint(QPainter::Antialiasing);
         QBrush brush(scaled);
-        brush.setTransform(QTransform::fromTranslate((m_size.width() - scaled.width()) / 2, (m_size.height() - scaled.height()) / 2));
+        brush.setTransform(QTransform::fromTranslate((m_size.width() - scaled.width()) / 2.0, (m_size.height() - scaled.height()) / 2.0));
         painter.setPen(Qt::NoPen);
         painter.setBrush(brush);
         const double radius = std::min(m_size.width(), m_size.height()) * m_radius / 100.0;
@@ -82,6 +101,7 @@ private:
         return out;
     }
 
+    QNetworkReply *m_reply = nullptr;
     QString m_url;
     int m_radius;
     QSize m_size;

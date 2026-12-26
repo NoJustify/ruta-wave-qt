@@ -27,7 +27,7 @@
   };
   const text = (runs) => (runs?.runs ?? []).map((run) => run.text).join('');
 
-  // The page may have reordered the queue since Swift read it, so every row operation names the row it expects.
+  // The page may have reordered the queue since the app read it, so every row operation names the row it expects.
   const rowMatches = (index, videoId, setId) => {
     const row = unwrap(rows()?.[index]);
     return !!row && row.videoId === videoId && (setId == null || row.playlistSetVideoId === setId);
@@ -69,7 +69,11 @@
   const operations = Object.freeze(Object.assign(Object.create(null), {
     play: () => call(player(), 'playVideo'),
     pause: () => call(player(), 'pauseVideo'),
-    next: () => click('.next-button.ytmusic-player-bar') || call(player(), 'nextVideo'),
+    // Right after a load the button does nothing until the queue is in.
+    next: async () => {
+      await until(() => rows()?.length > 1, 5000);
+      return click('.next-button.ytmusic-player-bar') || call(player(), 'nextVideo');
+    },
     previous: () => click('.previous-button.ytmusic-player-bar') || call(player(), 'previousVideo'),
     seekTo: (time) => call(player(), 'seekTo', time),
     seekBy: (delta) => {
@@ -251,10 +255,15 @@
     }
   };
 
+  // Nobody sees the picture of a music video, so the smallest one is enough. The audio format does not depend on it.
+  const shrinkVideo = () => call(player(), 'setPlaybackQualityRange', 'tiny', 'tiny');
+
   const attach = () => {
     const p = player();
     const v = video();
+    shrinkVideo();
     p.addEventListener('videodatachange', () => {
+      shrinkVideo();
       postSong();
       watchLike();
       schedulePostQueue();

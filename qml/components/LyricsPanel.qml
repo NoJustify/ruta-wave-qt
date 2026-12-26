@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import RutaWave.Core
 
 // Timed lyrics that follow the song, or plain text when there is no timing.
 Item {
@@ -111,7 +110,7 @@ Item {
     }
     StateView {
         anchors.centerIn: parent
-        loading: timed.loading || text.loading
+        loading: timed.loading || text.loading || Player.detailsLoading
         error: !loading && !root.lines.length && !root.plain && text.error !== "notAvailable" ? text.error : ""
         empty: !loading && !error && !root.lines.length && !root.plain
         failure: "Couldn't load lyrics"

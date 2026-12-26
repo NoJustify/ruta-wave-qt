@@ -1,5 +1,4 @@
 import QtQuick
-import RutaWave.Core
 
 CatalogPage {
     id: root
@@ -18,33 +17,32 @@ CatalogPage {
     onFilterChanged: if (filter) loadMore()
     onItemsChanged: if (filter) Qt.callLater(loadMore)
 
-    // Local changes wait for the server's word, in order.
-    property var pending: []
+    // The list changes at once and the edits go out in order; a refused one reloads the page.
+    property int localEdits: 0
     function moveRow(item, by) {
         const from = items.findIndex(i => i.setVideoId === item.setVideoId), to = from + by;
         if (from < 0 || to < 0 || to >= items.length) return;
+        if (by > 0 && to === items.length - 1 && more) { loadMore(); return } // the row after it is not known yet
         const before = by < 0 ? items[to] : items[to + 1];
-        pending.push(() => {
-            const rows = [...items], at = rows.findIndex(i => i.setVideoId === item.setVideoId);
-            if (at < 0) return;
-            const [row] = rows.splice(at, 1);
-            rows.splice(at + by, 0, row);
-            items = rows;
-        });
+        const rows = [...items], [row] = rows.splice(from, 1);
+        rows.splice(to, 0, row);
+        items = rows;
+        ++localEdits;
         App.moveInPlaylist(route.browseId, item.setVideoId, before?.setVideoId ?? "");
     }
     function removeRow(item) {
-        pending.push(() => items = items.filter(i => i.setVideoId !== item.setVideoId));
+        items = items.filter(i => i.setVideoId !== item.setVideoId);
+        ++localEdits;
         App.removeFromPlaylist(route.browseId, item.videoId, item.setVideoId);
     }
     Connections {
         target: App
         function onPlaylistEdited(id) {
             if (id !== root.route.browseId) return;
-            const change = root.pending.shift();
-            change ? change() : root.reload();
+            if (root.localEdits > 0) --root.localEdits;
+            else root.reload();
         }
-        function onPlaylistEditFailed(id) { if (id === root.route.browseId) root.pending.shift() }
+        function onPlaylistEditFailed(id) { if (id === root.route.browseId) { root.localEdits = Math.max(0, root.localEdits - 1); root.reload() } }
         function onRatingChanged(videoId, status) { if (root.isLiked && status !== "LIKE") root.items = root.items.filter(i => i.videoId !== videoId) }
     }
 

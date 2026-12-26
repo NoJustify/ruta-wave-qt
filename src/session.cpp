@@ -64,7 +64,6 @@ Session::Session(QObject *parent)
     m_profile->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
 
     m_settle.setSingleShot(true);
-    m_settle.setInterval(400);
     connect(&m_settle, &QTimer::timeout, this, &Session::refresh);
 
     QWebEngineCookieStore *store = m_profile->cookieStore();
@@ -73,14 +72,16 @@ Session::Session(QObject *parent)
         if (!domain.endsWith(QLatin1String("youtube.com")))
             return;
         m_cookies.insert(cookieKey(cookie), cookie);
-        m_settle.start();
+        settle();
     });
     connect(store, &QWebEngineCookieStore::cookieRemoved, this, [this](const QNetworkCookie &cookie) {
         m_cookies.remove(cookieKey(cookie));
-        m_settle.start();
+        settle();
     });
     store->loadAllCookies();
-    m_settle.start();
+    // There is no "all cookies loaded" signal. When the last run was signed in, wait longer for the session
+    // cookie: starting as a guest would throw away the last track and then switch identity.
+    m_settle.start(QSettings().value(QStringLiteral("account/signedIn"), false).toBool() ? 5000 : 400);
 }
 
 static bool isLive(const QNetworkCookie &cookie)
@@ -111,11 +112,18 @@ QByteArray Session::sapisid() const
     return {};
 }
 
+void Session::settle()
+{
+    if (m_ready || !sapisid().isEmpty() || !QSettings().value(QStringLiteral("account/signedIn"), false).toBool())
+        m_settle.start(400);
+}
+
 void Session::refresh()
 {
     const bool signedIn = !sapisid().isEmpty();
     const bool first = !m_ready;
     m_ready = true;
+    QSettings().setValue(QStringLiteral("account/signedIn"), signedIn);
     if (signedIn != m_signedIn) {
         m_signedIn = signedIn;
         if (!signedIn && !first)
@@ -172,7 +180,8 @@ void Session::openWindow(const QUrl &url, bool isSignIn)
         if (!window || page->url().host() != QLatin1String("music.youtube.com") || (isSignIn && sapisid().isEmpty()))
             return;
         window->close();
-        emit promptFinished();
+        if (!isSignIn) // a new account starts afresh
+            emit promptFinished();
     };
     connect(page, &QWebEnginePage::loadFinished, window, finish);
     connect(this, &Session::signedInChanged, window, finish);
