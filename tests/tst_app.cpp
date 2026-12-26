@@ -15,6 +15,8 @@
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTest>
+#include <QWebEnginePage>
+#include <QWebEngineProfile>
 
 // The player's own state, links and settings. No test waits for the network.
 class AppTest : public QObject {
@@ -95,6 +97,29 @@ private slots:
         QSignalSpy notices(&o.player, &Player::notice);
         QVERIFY(o.player.rate("LIKE")); // a guest is asked to sign in
         QCOMPARE(notices.size(), 1);
+    }
+    void sessionSurvivesPageLoads()
+    {
+        const QString base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/web";
+        QDir(base).removeRecursively();
+        QDir().mkpath(base);
+        QFile file(base + "/session");
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("SAPISID=abc; secure; expires=Fri, 01-Jan-2100 00:00:00 GMT; domain=.youtube.com; path=/\n"
+                   "SID=def; HttpOnly; expires=Fri, 01-Jan-2100 00:00:00 GMT; domain=.google.com; path=/\n");
+        file.close();
+        // The engine opens its store with the first page; from the second run on it already holds these cookies.
+        for (int run = 0; run < 3; ++run) {
+            Session session;
+            QVERIFY(QSignalSpy(&session, &Session::ready).wait(1000));
+            QVERIFY2(session.isSignedIn(), qPrintable(QStringLiteral("run %1").arg(run)));
+            QWebEnginePage page(session.profile());
+            QSignalSpy loaded(&page, &QWebEnginePage::loadFinished);
+            page.load(QUrl("about:blank"));
+            QVERIFY(loaded.wait(10000));
+            QTest::qWait(1500);
+            QVERIFY2(session.isSignedIn(), qPrintable(QStringLiteral("after the page, run %1").arg(run)));
+        }
     }
     void resumeIsParked()
     {

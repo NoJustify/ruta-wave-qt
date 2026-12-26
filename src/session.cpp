@@ -90,10 +90,9 @@ Session::Session(QObject *parent)
         m_cookies.insert(cookieKey(cookie), cookie);
         m_settle.start();
     });
-    connect(store, &QWebEngineCookieStore::cookieRemoved, this, [this](const QNetworkCookie &cookie) {
-        if (m_cookies.remove(cookieKey(cookie)))
-            m_settle.start();
-    });
+    // Removals are not listened to: writing a cookie the engine already holds is reported as a removal with nothing
+    // added back, and the session would be lost. Cookies leave this list when they expire or the user signs out;
+    // a session ended by the server is noticed by its refusals.
 
     // The engine opens its cookie store only with the first page, and does not report the cookies it finds
     // there. The session must be known at launch, so the app keeps its own list beside the engine's.
