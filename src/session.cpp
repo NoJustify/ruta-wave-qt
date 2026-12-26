@@ -4,6 +4,7 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -81,6 +82,7 @@ Session::Session(QObject *parent)
         refresh();
     });
 
+    connect(m_profile, &QWebEngineProfile::clearHttpCacheCompleted, this, [this] { m_clearing = false; });
     QWebEngineCookieStore *store = m_profile->cookieStore();
     connect(store, &QWebEngineCookieStore::cookieAdded, this, [this](const QNetworkCookie &cookie) {
         if (!isSessionDomain(cookie.domain()))
@@ -105,6 +107,20 @@ Session::Session(QObject *parent)
     }
     pushCookies();
     QTimer::singleShot(0, this, &Session::refresh);
+}
+
+// Every page must be gone before its profile.
+Session::~Session()
+{
+    delete m_window;
+    delete m_flush;
+    // Qt crashes when a profile goes while its cache is being emptied.
+    if (m_clearing) {
+        QEventLoop loop;
+        connect(m_profile, &QWebEngineProfile::clearHttpCacheCompleted, &loop, &QEventLoop::quit);
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        loop.exec(QEventLoop::ExcludeUserInputEvents);
+    }
 }
 
 void Session::save() const
@@ -135,7 +151,9 @@ void Session::pushCookies()
 // A blank page for a moment, so that the engine writes the changes down now and not with the next song.
 void Session::flushCookies()
 {
+    delete m_flush;
     auto *page = new QWebEnginePage(m_profile, this);
+    m_flush = page;
     connect(page, &QWebEnginePage::loadFinished, page, [page] { QTimer::singleShot(2000, page, &QObject::deleteLater); });
     page->load(QUrl(QStringLiteral("about:blank")));
 }
@@ -254,6 +272,7 @@ void Session::openWebPrompt(const QUrl &url)
 void Session::signOut()
 {
     m_profile->cookieStore()->deleteAllCookies();
+    m_clearing = true;
     m_profile->clearHttpCache();
     m_cookies.clear();
     flushCookies();

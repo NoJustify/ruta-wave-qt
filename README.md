@@ -23,7 +23,7 @@ until you press Play, and it goes away after ten minutes of pause; the track, th
 | After a long pause | ≈ 235 MB | not measured |
 
 Arch Linux, Qt 6.12, a 1280×800 window, the same track, a clean profile without an account; anonymous and shared
-memory of all processes as counted by cgroups. Your numbers will differ.
+memory of all processes as counted by cgroups, within a minute of the start. Both grow with use, so your numbers will be higher.
 
 You also get media keys (MPRIS, Windows media controls), a tray icon, a mini player, lyrics with karaoke,
 and an English and Ukrainian interface. Ads for free accounts stay as they are.

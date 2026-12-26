@@ -6,6 +6,7 @@
 #include <QTimer>
 
 class BrowserSignIn;
+class QWebEnginePage;
 class QWebEngineProfile;
 class QWidget;
 
@@ -15,6 +16,7 @@ class Session : public QObject {
     Q_OBJECT
 public:
     explicit Session(QObject *parent = nullptr);
+    ~Session() override;
 
     QWebEngineProfile *profile() const { return m_profile; }
     bool isReady() const { return m_ready; }
@@ -55,7 +57,9 @@ private:
     QString m_file;
     QTimer m_settle;
     QPointer<QWidget> m_window;
+    QPointer<QWebEnginePage> m_flush;
     QString m_pageId;
+    bool m_clearing = false; // the web cache is being emptied
     bool m_ready = false;
     bool m_signedIn = false;
 };
