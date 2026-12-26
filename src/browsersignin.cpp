@@ -35,6 +35,8 @@ BrowserSignIn::BrowserSignIn(QObject *parent)
     , m_dir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/sign-in"))
 {
     QDir(m_dir).removeRecursively(); // left behind if the app was killed during a sign-in
+    m_watch.setInterval(1000);
+    connect(&m_watch, &QTimer::timeout, this, &BrowserSignIn::closeWhenSignedIn);
     m_poll.setInterval(100);
     connect(&m_poll, &QTimer::timeout, this, &BrowserSignIn::connectToBrowser);
     m_timeout.setSingleShot(true);
@@ -130,12 +132,29 @@ bool BrowserSignIn::start(const QUrl &url)
         if (error == QProcess::FailedToStart)
             finish({});
     });
+    m_watch.start();
     return true;
+}
+
+// The browser writes its cookies down within half a minute; their names are plain text in the file. Where the
+// file cannot be read (Windows locks it), the user closes the window by hand.
+void BrowserSignIn::closeWhenSignedIn()
+{
+    for (const char *name : {"/Default/Cookies", "/Default/Network/Cookies"}) {
+        QFile file(m_dir + QLatin1String(name));
+        if (file.open(QIODevice::ReadOnly) && file.readAll().contains(".youtube.comSAPISID")) {
+            m_watch.stop();
+            if (m_browser)
+                m_browser->terminate(); // an orderly exit, which saves the rest
+            return;
+        }
+    }
 }
 
 // The window is closed: the same browser, now without a window, reads the profile it has just written.
 void BrowserSignIn::collect()
 {
+    m_watch.stop();
     QFile::remove(m_dir + QStringLiteral("/DevToolsActivePort"));
     QProcess *browser = run({QStringLiteral("--headless=new"), QStringLiteral("--remote-debugging-port=0"), QStringLiteral("about:blank")});
     connect(browser, &QProcess::finished, this, [this] { finish({}); });
@@ -171,6 +190,7 @@ void BrowserSignIn::connectToBrowser()
 
 void BrowserSignIn::finish(const QList<QNetworkCookie> &cookies)
 {
+    m_watch.stop();
     m_poll.stop();
     m_timeout.stop();
     if (m_socket) {

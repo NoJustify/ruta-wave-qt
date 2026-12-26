@@ -9,7 +9,7 @@ Lighter:
 - Covers are decoded off the interface thread; downloads of covers that scrolled away are cancelled.
 
 Fixed:
-- Signing in: Google refuses it inside other apps, so it now happens in your own browser, in a separate empty profile.
+- Signing in: Google refuses it inside other apps, so it now happens in your own browser, in a separate empty profile that closes by itself.
 - The session is kept across restarts.
 - Artist and album links in the player bar, and the album in the system media controls.
 - Pausing while a playlist opens left the old track under the new title.

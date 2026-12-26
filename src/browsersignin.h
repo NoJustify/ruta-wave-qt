@@ -9,8 +9,8 @@ class QJsonArray;
 class QWebSocket;
 
 // Google does not let people sign in inside a browser embedded in another app. So the sign-in happens in the
-// user's own browser, in a separate empty profile that belongs to RutaWave. When its window is closed, the
-// session is taken from that profile and the profile is deleted. The user's usual profile is never touched.
+// user's own browser, in a separate empty profile that belongs to RutaWave. Once the
+// session appears there, the window is closed, the session is taken and the profile is deleted. The user's usual profile is never touched.
 class BrowserSignIn : public QObject {
     Q_OBJECT
 public:
@@ -28,6 +28,7 @@ signals:
 
 private:
     QProcess *run(const QStringList &arguments);
+    void closeWhenSignedIn();
     void collect();
     void connectToBrowser();
     void finish(const QList<QNetworkCookie> &cookies);
@@ -36,6 +37,7 @@ private:
     QString m_dir;
     QPointer<QProcess> m_browser;
     QWebSocket *m_socket = nullptr;
+    QTimer m_watch;   // looks for the session while the user signs in
     QTimer m_poll;    // waits for the browser to publish its port
     QTimer m_timeout; // gives up on a browser that does not answer
 };

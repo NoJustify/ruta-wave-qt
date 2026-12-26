@@ -113,7 +113,7 @@ ApplicationWindow {
     ConfirmSheet {
         id: guide
         title: App.t("Sign in with your browser")
-        message: App.t("A separate, empty browser window will open. Sign in to Google there, wait for YouTube Music to appear, then close that window. RutaWave does the rest.")
+        message: App.t("A separate, empty browser window will open. Sign in to Google there. The window then closes by itself within half a minute; you can also close it once YouTube Music appears.")
         action: App.t("Open browser")
         onAccepted: App.openSignIn()
     }
