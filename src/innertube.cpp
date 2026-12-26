@@ -214,12 +214,22 @@ void InnerTube::send(const Call &call, int attempt, QPointer<QObject> context, D
             });
             return;
         }
-        if (status == 401 && wasSignedIn && generation == m_visitorGeneration)
-            m_session->expire();
+        // One refusal may be a hiccup or a wrong clock; the second in a row ends the session.
+        bool ended = false;
+        if (wasSignedIn && generation == m_visitorGeneration) {
+            if (status == 401)
+                ended = ++m_refusals >= 2;
+            else if (status >= 200 && status < 300)
+                m_refusals = 0;
+            if (ended) {
+                m_refusals = 0;
+                m_session->expire();
+            }
+        }
         if (!context)
             return;
         if (status < 200 || status >= 300) {
-            done({}, status == 0 ? QStringLiteral("offline") : status == 401 ? QStringLiteral("sessionEnded")
+            done({}, status == 0 ? QStringLiteral("offline") : ended ? QStringLiteral("sessionEnded")
                          : status == 429 ? QStringLiteral("rateLimited") : QStringLiteral("server"));
             return;
         }

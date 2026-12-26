@@ -3,6 +3,8 @@ import QtQuick.Controls.Basic
 
 AbstractButton {
     id: root
+    Keys.onReturnPressed: clicked()
+    Keys.onEnterPressed: clicked()
     property string glyph
     property string thumb
     property bool current: false

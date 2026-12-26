@@ -7,7 +7,12 @@ CatalogPage {
     topInset: 0
     property bool subscribed: false
     onLoaded: data => subscribed = data.subscribed ?? false
-    Connections { target: App; function onSubscribeFailed(id) { if (id === root.info?.channelId) root.subscribed = !root.subscribed } }
+    property bool subscribing: false
+    Connections {
+        target: App
+        function onSubscribeFailed(id, wanted) { if (id === root.info?.channelId) { root.subscribing = false; if (root.subscribed === wanted) root.subscribed = !wanted } }
+        function onSubscribeDone(id) { if (id === root.info?.channelId) root.subscribing = false }
+    }
 
     Item {
         visible: !!root.info
@@ -43,7 +48,8 @@ CatalogPage {
                     visible: !!root.info?.channelId
                     height: 40
                     text: App.t(root.subscribed ? "Subscribed" : "Subscribe")
-                    onClicked: { if (App.signedIn) root.subscribed = !root.subscribed; App.subscribe(root.info.channelId, App.signedIn ? root.subscribed : true) }
+                    enabled: !root.subscribing // one answer at a time
+                    onClicked: { if (App.signedIn) { root.subscribed = !root.subscribed; root.subscribing = true } App.subscribe(root.info.channelId, App.signedIn ? root.subscribed : true) }
                 }
             }
         }

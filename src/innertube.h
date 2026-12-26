@@ -43,4 +43,5 @@ private:
     QString m_language;
     QByteArray m_visitor;
     int m_visitorGeneration = 0;
+    int m_refusals = 0; // 401 answers in a row
 };

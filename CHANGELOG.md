@@ -2,27 +2,42 @@
 
 ## 0.0.2
 
+Added:
+- Packages for Debian (deb) and Fedora (rpm).
+- Signing in through your own browser. Google refuses it inside other apps, so it happens in a small browser window with a separate empty profile, which closes by itself. The session is kept across restarts.
+- Recent searches in the search field, and "Remove like" in the menu of a liked song.
+
 Lighter:
 - The YouTube page loads on the first Play instead of at launch, and is dropped after ten minutes of pause. The track, position and queue come back.
 - The hidden page no longer downloads covers and fonts, asks for the smallest video, and runs no service worker.
-- An idle window no longer sometimes repaints at the full frame rate (a Qt animation timer that stayed on).
 - Memory of covers that are no longer shown goes back to the system; after some browsing the app held a few hundred megabytes of it.
+- An idle window no longer sometimes repaints at the full frame rate (a Qt animation timer that stayed on).
 - Covers are decoded off the interface thread; downloads of covers that scrolled away are cancelled.
+- The lyrics and related panels stop asking for data while the player page is closed.
 
 Fixed:
-- Signing in: Google refuses it inside other apps, so it now happens in your own browser, in a separate empty profile that closes by itself.
-- The session is kept across restarts.
-- Artist and album links in the player bar, and the album in the system media controls.
-- Pausing while a playlist opens left the old track under the new title.
+- Pausing while a song was still loading did not hold: it started playing anyway.
+- Pausing while a playlist opens left the old track under the new title; picking something else during that wait could freeze the controls.
+- Clicking two songs quickly, or an advertisement before the first song, could end in "Playback didn't start".
+- The position shown during an advertisement was the advertisement's.
 - The repeat mode could be lost after a page load, or saved wrong when set from the system media controls.
 - Next, the queue and seeking work before the page is loaded.
+- Two songs added to the queue at once could land in the wrong order.
+- After a failed pick, Play brings back the song that is shown, not the one that failed.
+- Only the first page of your playlists was loaded into the sidebar and "Add to playlist".
+- A like on one row could show on another song after the list changed; a like made while another song was loading was dropped.
+- A failed save, subscription or unlike is taken back in the interface, also when it came from a menu.
 - Moving songs in an own playlist quickly, or at the end of a partly loaded one, could put them in the wrong place.
-- A failed save, subscription or like is taken back in the interface.
-- Recent searches are shown in the search field; "Remove like" is in the menu of a liked song.
-- Closing the window without a system tray quits instead of hiding the window for good.
+- Renaming a playlist whose privacy was unknown made it private.
+- Refreshing History or the Library jumped to the top.
+- Signing in again after the session ended, with another account, kept the first account's data.
+- One refused request no longer signs you out; two in a row do.
+- Space and Enter work on the button that has the keyboard focus.
+- Artist and album links in the player bar, and the album in the system media controls.
+- Closing the window without a system tray quits instead of hiding the window for good; a start in the tray without one shows the window.
 - Opening the window from the tray or the media controls closes the mini player.
 - Links to searches with a plus sign, such as "C++".
-- An odd cover address could stop the app on Windows.
+- On Windows, a failing call to the system media controls, or an odd cover address, could stop the app.
 - The window size is remembered when the app quits from the tray.
 
 ## 0.0.1

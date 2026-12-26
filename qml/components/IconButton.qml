@@ -13,6 +13,8 @@ AbstractButton {
     opacity: enabled ? 1 : 0.35
     Accessible.name: tip
     HoverHandler { cursorShape: Qt.PointingHandCursor }
+    Keys.onReturnPressed: clicked()
+    Keys.onEnterPressed: clicked()
     background: Rectangle {
         radius: height / 2
         color: root.hovered && root.enabled ? Theme.hover : root.background_

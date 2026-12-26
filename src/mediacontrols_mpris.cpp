@@ -103,7 +103,12 @@ public:
     void setVolume(double level) { m_player->setVolume(level); }
     qlonglong position() const { return micro(m_player->position()); }
     // A video id may hold '-', which an object path may not.
-    QDBusObjectPath trackId() const { return QDBusObjectPath(QStringLiteral("/rutawave/track/t") + QString::fromLatin1(m_player->videoId().toLatin1().toHex())); }
+    QDBusObjectPath trackId() const
+    {
+        // While the next song loads, the title is already its own and the id is still the previous song's.
+        const QString id = m_player->isPending() ? QStringLiteral("pending") : m_player->videoId();
+        return QDBusObjectPath(QStringLiteral("/rutawave/track/t") + QString::fromLatin1(id.toLatin1().toHex()));
+    }
     QVariantMap metadata() const
     {
         if (!m_player->hasSong())
@@ -111,8 +116,9 @@ public:
         QVariantMap map{{QStringLiteral("mpris:trackid"), QVariant::fromValue(trackId())},
                         {QStringLiteral("xesam:title"), m_player->title()},
                         {QStringLiteral("xesam:artist"), QStringList{m_player->artist()}},
-                        {QStringLiteral("mpris:artUrl"), m_player->artwork()},
-                        {QStringLiteral("xesam:url"), QStringLiteral("https://music.youtube.com/watch?v=") + m_player->videoId()}};
+                        {QStringLiteral("mpris:artUrl"), m_player->artwork()}};
+        if (!m_player->isPending())
+            map[QStringLiteral("xesam:url")] = QStringLiteral("https://music.youtube.com/watch?v=") + m_player->videoId();
         if (m_player->duration() > 0)
             map[QStringLiteral("mpris:length")] = micro(m_player->duration());
         const QString album = m_player->details().value(QStringLiteral("album")).toMap().value(QStringLiteral("name")).toString();

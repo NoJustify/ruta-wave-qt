@@ -67,6 +67,7 @@ public:
     QString artist() const { return shown(QStringLiteral("artist")); }
     QString artwork() const { return shown(QStringLiteral("artwork")); }
     double duration() const { return m_pending.isEmpty() ? m_song.value(QStringLiteral("duration")).toDouble() : 0; }
+    bool isPending() const { return !m_pending.isEmpty(); } // picked, not confirmed by the page yet
     bool hasSong() const { return !m_song.isEmpty() || !m_pending.isEmpty(); }
     QVariantMap details() const { return m_details; }
     bool areDetailsLoading() const { return m_detailsLoading; }
@@ -105,7 +106,7 @@ public slots:
     void cycleRepeat();
     void setRepeatMode(const QString &mode); // NONE, ALL or ONE
     void toggleShuffle();
-    void rate(const QString &status); // LIKE, DISLIKE or INDIFFERENT
+    bool rate(const QString &status); // LIKE, DISLIKE or INDIFFERENT; false: nothing to rate right now
     void jump(int index);
     void removeFromQueue(int index);
     void moveInQueue(int from, int to);
@@ -180,6 +181,7 @@ private:
     // The load under way
     QString m_targetVideo;
     QString m_targetList;
+    QString m_songList; // the list the confirmed song belongs to
     QString m_document;      // the page document that sends events now
     QString m_staleDocument; // the one being replaced; its last events are dropped
     double m_resumeAt = -1;
@@ -196,6 +198,11 @@ private:
     bool m_shuffleOnce = false;
     int m_attempts = 0;
     int m_requestId = 0; // the newest play request wins
+    int newRequest();
+    bool canEditQueue();
+    int m_superseded = 0; // loads cut short by a newer one; each still reports a failure
+    bool m_loading = false;
+    bool m_adHeld = false; // the load watchdog waits for an ad to end
     int m_unavailable = 0;
     QTimer m_watchdog;
     QTimer m_skip;

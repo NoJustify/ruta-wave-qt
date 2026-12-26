@@ -12,6 +12,8 @@ ApplicationWindow {
     color: Theme.base
     flags: Qt.Window | (Settings.alwaysOnTop && App.canStayOnTop ? Qt.WindowStaysOnTopHint : 0)
     readonly property bool typing: activeFocusItem instanceof TextInput
+    // Space belongs to the button that the keyboard focus is on.
+    readonly property bool onButton: activeFocusItem instanceof AbstractButton && activeFocusItem.visualFocus
     readonly property bool sidebarSlim: Settings.sidebarCollapsed || width < 1100
 
     WindowState { window: window }
@@ -28,6 +30,8 @@ ApplicationWindow {
     }
 
     Component.onCompleted: if (!startHidden || !Settings.showTray) visible = true
+    // A start in the tray on a desktop without one would leave nothing to click. At login the tray may come up late.
+    Timer { interval: 5000; running: window.startHidden && Settings.showTray; onTriggered: if (!App.hasTray() && !window.visible && !mini.active) window.visible = true }
     onClosing: close => {
         // Without a tray (GNOME, for one) a hidden window would be lost.
         if (Settings.closeToTray && Settings.showTray && App.hasTray()) { close.accepted = false; window.hide() }
@@ -122,7 +126,7 @@ ApplicationWindow {
         PillButton { text: App.t("Cancel"); anchors.right: parent.right; onClicked: waiting.close() }
     }
 
-    Shortcut { sequence: "Space"; enabled: !window.typing; onActivated: Player.togglePlay() }
+    Shortcut { sequence: "Space"; enabled: !window.typing && !window.onButton; onActivated: Player.togglePlay() }
     Shortcut { sequence: "Ctrl+Right"; enabled: !window.typing; onActivated: Player.next() }
     Shortcut { sequence: "Ctrl+Left"; enabled: !window.typing; onActivated: Player.previous() }
     Shortcut { sequence: "Shift+Right"; enabled: !window.typing; onActivated: Player.seekBy(10) }

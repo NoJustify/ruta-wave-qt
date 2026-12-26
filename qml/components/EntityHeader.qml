@@ -19,7 +19,13 @@ Row {
         if (target && (target.playlistId || target.videoId)) Player.playTarget(target, preview, shuffle && !header.shuffle?.params);
         else if (firstItem) Player.playItem(firstItem);
     }
-    Connections { target: App; function onSaveFailed(id) { if (id === root.listId) root.saved = !root.saved } }
+    // Saves also come from menus; the answer says what was asked for.
+    property bool saving: false
+    Connections {
+        target: App
+        function onSaveFailed(id, wanted) { if (id === root.listId) { root.saving = false; if (root.saved === wanted) root.saved = !wanted } }
+        function onSaveDone(id, saved) { if (id === root.listId) { root.saving = false; root.saved = saved } }
+    }
 
     Artwork { id: cover; width: root.width < 640 ? 160 : 240; height: width; radius: 5; url: root.header.thumb ?? "" }
     Column {
@@ -66,7 +72,8 @@ Row {
                 width: 40; height: 40; background_: Theme.fill
                 glyph: root.saved ? "bookmark" : "bookmark-off"
                 tip: App.t(root.saved ? "Remove from library" : "Save to library")
-                onClicked: { if (App.signedIn) root.saved = !root.saved; App.setSaved(root.listId, App.signedIn ? root.saved : true) }
+                enabled: !root.saving // one answer at a time
+                onClicked: { if (App.signedIn) { root.saved = !root.saved; root.saving = true } App.setSaved(root.listId, App.signedIn ? root.saved : true) }
             }
             IconButton {
                 anchors.verticalCenter: parent.verticalCenter

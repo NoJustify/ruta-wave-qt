@@ -11,6 +11,8 @@ AbstractButton {
     implicitWidth: row.implicitWidth + 30
     opacity: enabled ? 1 : 0.4
     HoverHandler { cursorShape: Qt.PointingHandCursor }
+    Keys.onReturnPressed: clicked()
+    Keys.onEnterPressed: clicked()
     background: Rectangle {
         radius: height / 2
         color: root.active ? (root.hovered ? "#dddddd" : Theme.inverse) : root.hovered ? Theme.hover : Theme.fill

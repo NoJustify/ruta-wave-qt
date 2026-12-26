@@ -15,14 +15,23 @@ CatalogPage {
     }
     // A filter searches the whole list, so the rest is fetched while one is set.
     onFilterChanged: if (filter) loadMore()
-    onItemsChanged: if (filter) Qt.callLater(loadMore)
+    onItemsChanged: {
+        if (filter) Qt.callLater(loadMore);
+        if (pendingMove) { const move = pendingMove; pendingMove = null; moveRow(move.item, move.by) }
+    }
+    property var pendingMove: null // waits for the next rows to arrive
 
     // The list changes at once and the edits go out in order; a refused one reloads the page.
     property int localEdits: 0
+    property bool stale: false // an edit was refused: what is shown may not be what is stored
+    function settle() {
+        localEdits = Math.max(0, localEdits - 1);
+        if (stale && localEdits === 0) { stale = false; reload() } // after the edits still on their way
+    }
     function moveRow(item, by) {
         const from = items.findIndex(i => i.setVideoId === item.setVideoId), to = from + by;
         if (from < 0 || to < 0 || to >= items.length) return;
-        if (by > 0 && to === items.length - 1 && more) { loadMore(); return } // the row after it is not known yet
+        if (by > 0 && to === items.length - 1 && more) { pendingMove = { item: item, by: by }; loadMore(); return } // the row after it is not known yet
         const before = by < 0 ? items[to] : items[to + 1];
         const rows = [...items], [row] = rows.splice(from, 1);
         rows.splice(to, 0, row);
@@ -39,11 +48,15 @@ CatalogPage {
         target: App
         function onPlaylistEdited(id) {
             if (id !== root.route.browseId) return;
-            if (root.localEdits > 0) --root.localEdits;
+            if (root.localEdits > 0) root.settle();
             else root.reload();
         }
-        function onPlaylistEditFailed(id) { if (id === root.route.browseId) { root.localEdits = Math.max(0, root.localEdits - 1); root.reload() } }
-        function onRatingChanged(videoId, status) { if (root.isLiked && status !== "LIKE") root.items = root.items.filter(i => i.videoId !== videoId) }
+        function onPlaylistEditFailed(id) { if (id === root.route.browseId) { root.stale = true; root.settle() } }
+        function onRatingChanged(videoId, status) {
+            if (!root.isLiked) return;
+            if (status !== "LIKE") root.items = root.items.filter(i => i.videoId !== videoId);
+            else if (!root.items.some(i => i.videoId === videoId)) root.reload(); // liked elsewhere, or a removal that failed
+        }
     }
 
     EntityHeader {
@@ -85,7 +98,7 @@ CatalogPage {
         about: root.info?.header?.description ?? ""
         privacy: root.info?.privacy ?? ""
         action: App.t("Save")
-        onAccepted: App.editPlaylist(root.route.browseId, name, about, privacy)
+        onAccepted: (name, about, privacy) => App.editPlaylist(root.route.browseId, name, about, privacy)
     }
     ConfirmSheet {
         id: confirm

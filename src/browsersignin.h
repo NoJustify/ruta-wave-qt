@@ -5,7 +5,10 @@
 #include <QProcess>
 #include <QTimer>
 
+#include <functional>
+
 class QJsonArray;
+class QSocketNotifier;
 class QWebSocket;
 
 // Google does not let people sign in inside a browser embedded in another app. So the sign-in happens in the
@@ -30,18 +33,28 @@ signals:
     void finished(const QList<QNetworkCookie> &cookies); // empty: the window was closed without signing in
 
 private:
-    QProcess *run(const QStringList &arguments);
+    QProcess *run(const QStringList &arguments, const std::function<void(QProcess *)> &prepare = {});
+    void removeProfile();
     void closeWhenSignedIn();
     void collect();
-    void connectToBrowser();
+    void answered(const QByteArray &message);
+    void closeChannel();
     void stop();
     void finish(const QList<QNetworkCookie> &cookies);
 
     QString m_program;
     QString m_dir;
     QPointer<QProcess> m_browser;
-    QWebSocket *m_socket = nullptr;
     QTimer m_watch;   // looks for the session while the user signs in
+#ifdef Q_OS_UNIX
+    int m_toBrowser = -1;
+    int m_fromBrowser = -1;
+    QSocketNotifier *m_notifier = nullptr;
+    QByteArray m_answer;
+#else
+    void connectToBrowser();
+    QWebSocket *m_socket = nullptr;
     QTimer m_poll;    // waits for the browser to publish its port
+#endif
     QTimer m_timeout; // gives up on a browser that does not answer
 };

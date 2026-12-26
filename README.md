@@ -16,14 +16,19 @@ Unofficial, and not affiliated with Google or YouTube.
 The music still comes from the site's own player, but its page exists only while it is needed. It is not loaded
 until you press Play, and it goes away after ten minutes of pause; the track, the position and the queue stay.
 
-| | RutaWave | Web app in Chrome |
+| | RutaWave | Web app in its own Chrome |
 | --- | --- | --- |
-| Open, nothing playing | ≈ 175 MB | ≈ 290–460 MB |
-| Playing | ≈ 400 MB, 5 % of a core | ≈ 490 MB, 10 % of a core |
-| After a long pause | ≈ 235 MB | not measured |
+| Open, nothing playing | ≈ 170 MB | ≈ 290–460 MB |
+| Playing | ≈ 375 MB, 5 % of a core | ≈ 490 MB, 10 % of a core |
+| Playing, after browsing eight pages | ≈ 440 MB | not measured |
+| After a long pause | ≈ 210 MB | not measured |
 
 Arch Linux, Qt 6.12, a 1280×800 window, the same track, a clean profile without an account; anonymous and shared
-memory of all processes as counted by cgroups, within a minute of the start. Both grow with use, so your numbers will be higher.
+memory of all processes as counted by cgroups, within a minute of the start. A larger window and a library of
+your own take more.
+
+This compares against a browser opened just for music. If a Chromium browser is running anyway, one more tab
+with YouTube Music costs less than RutaWave does: about 460 MB on the same machine.
 
 You also get media keys (MPRIS, Windows media controls), a tray icon, a mini player, lyrics with karaoke,
 and an English and Ukrainian interface. Ads for free accounts stay as they are.
@@ -34,34 +39,69 @@ Files are on the [releases page](https://github.com/NoJustify/ruta-wave-qt/relea
 
 - **Windows 10/11 (64-bit):** the installer or the ZIP. They are not signed, so SmartScreen may warn you.
 - **Arch Linux:** `sudo pacman -U rutawave-qt-*.pkg.tar.zst`
-- **Other distributions:** build from source.
+- **Debian 13 and newer:** `sudo apt install ./rutawave-qt_*.deb`
+- **Fedora 43:** `sudo dnf install ./rutawave-qt-*.rpm`
+- **Other distributions:** build from source. The packages use the system's Qt, which must be 6.8 or newer;
+  the deb is built on Debian 13 and the rpm on Fedora 43, and other releases may not accept them.
 
 Home, Explore, charts, search and playback work without signing in. The library, likes and playlists need a
-Google account. Google does not allow signing in inside other apps, so RutaWave opens a small window of your own browser (Chrome,
-Chromium, Brave, Edge or Vivaldi) with a separate empty profile. Sign in there; the window closes by itself, or close it yourself (on Windows that may be necessary). The app takes the YouTube session from that profile and deletes it. It never sees the password or your usual browser profile. The session
-is kept unencrypted in the app's data folder, readable only by you.
+Google account.
+
+## Signing in
+
+Google does not allow signing in inside other apps. RutaWave opens a small window of your own browser (Chrome,
+Chromium, Brave, Edge or Vivaldi) with a separate, empty profile. Sign in there; the window closes by itself
+(on Windows you may have to close it). The app takes the YouTube session from that profile and deletes the
+profile. It never sees your password or your usual browser profile.
+
+The session is kept unencrypted in the app's data folder, in a file only you can read. Signing out in the app
+removes it.
 
 ## Known limits
 
 - Without an account YouTube sends some tracks (mostly official audio) only up to the 60th second. The plain
-  music.youtube.com page in Qt WebEngine behaves the same. Whether signing in lifts this has not been checked.
-- Signing in is tested with a real account on Linux; editing a library is not. On Windows only the start and the
-  home page are checked, by CI; signing in, sound, media keys and the installer are not.
+  music.youtube.com page in Qt WebEngine behaves the same.
+- Signing in is tested with a real account on Linux. Editing playlists, likes and subscriptions with a real
+  account is not.
+- On Windows, CI checks only that the packaged app starts and opens its window. Signing in, sound, media keys
+  and the installer are not tested there.
 - Compared with the macOS app there is no pause during calls, automatic updates, multiple selection or undo.
 
 ## Build
 
-You need Qt 6.8 or newer with WebEngine and WebChannel, CMake, Ninja and a C++20 compiler.
+You need Qt 6.8 or newer (Base, Declarative, Svg, WebChannel, WebEngine; on Windows also WebSockets and
+Positioning), CMake, Ninja and a C++20 compiler. On Arch:
+
+```bash
+sudo pacman -S --needed cmake ninja qt6-base qt6-declarative qt6-svg qt6-webchannel qt6-webengine
+```
 
 ```bash
 cmake -S . -B build -G Ninja && cmake --build build
+```
+
+```bash
 ctest --test-dir build --output-on-failure
+```
+
+```bash
 ./build/rutawave
 ```
 
-On Arch, `cd packaging/arch && makepkg -si` builds and installs a package of the committed state. On Windows use
-Qt **for MSVC** in the "x64 Native Tools Command Prompt" (there is no WebEngine for MinGW), pass
-`-DCMAKE_PREFIX_PATH=C:\Qt\6.8.3\msvc2022_64`, and run `cpack` in `build` for the ZIP and the installer.
+Packages: `cd packaging/arch && makepkg -si` on Arch (it builds the committed state), `cd build && cpack -G DEB`
+on Debian, `cd build && cpack -G RPM` on Fedora. Without a package, `cmake --install build --prefix ~/.local`
+installs for the current user, with the icon and the menu entry.
+
+On Windows use Visual Studio 2022 and Qt **for MSVC** (there is no WebEngine for MinGW). In the "x64 Native
+Tools Command Prompt":
+
+```bat
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\6.8.3\msvc2022_64
+cmake --build build
+cd build && cpack
+```
+
+`cpack` makes the ZIP and the installer (the installer needs NSIS).
 
 ## Layout
 

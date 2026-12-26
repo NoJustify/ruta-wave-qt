@@ -31,7 +31,7 @@ Item {
     Component.onCompleted: { clock = Player.position; stamp = Date.now(); load() }
     Connections { target: Player; function onPositionChanged() { root.clock = Player.position; root.stamp = Date.now() } }
     FrameAnimation {
-        running: root.visible && !Player.paused && !Player.loading && root.lines.length > 0 && Settings.karaoke
+        running: root.visible && (root.Window.window?.visible ?? false) && !Player.paused && !Player.loading && root.lines.length > 0 && Settings.karaoke
         onTriggered: { const ahead = (Date.now() - root.stamp) / 1000; if (ahead < 1.5) root.clock = Player.position + ahead }
     }
     ApiRequest {

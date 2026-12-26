@@ -76,11 +76,16 @@ private:
             m_reply = nullptr;
             // Decoding and scaling a page of covers would stall the interface. The engine keeps this object until finished().
             QThreadPool::globalInstance()->start([this, data] {
-                if (const QImage source = QImage::fromData(data); source.isNull())
-                    m_error = QStringLiteral("no image");
-                else
-                    m_image = shape(source);
-                emit finished();
+                const QImage source = QImage::fromData(data);
+                QImage image = source.isNull() ? QImage() : shape(source);
+                // Back on this object's thread: the engine may delete it as soon as finished() is out.
+                QMetaObject::invokeMethod(this, [this, image = std::move(image)] {
+                    if (image.isNull())
+                        m_error = QStringLiteral("no image");
+                    else
+                        m_image = image;
+                    emit finished();
+                }, Qt::QueuedConnection);
             });
         });
     }

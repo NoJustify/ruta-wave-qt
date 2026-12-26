@@ -80,7 +80,7 @@ Column {
                 required property int index
                 width: root.cell
                 sourceComponent: view.rows ? rowColumn : cardCell
-                Component { id: cardCell; Card { width: root.cell; item: root.items[cellLoader.index] } }
+                Component { id: cardCell; Card { width: root.cell; item: root.items[cellLoader.index] ?? ({}) } }
                 Component {
                     id: rowColumn
                     Column {

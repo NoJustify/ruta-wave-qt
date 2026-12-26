@@ -59,6 +59,8 @@ App::App(Settings *settings, Session *session, InnerTube *api, Player *player, Q
         emit ready();
     });
     connect(session, &Session::identityChanged, this, [this] {
+        if (m_edits.size() > 1) // the one in flight ends by itself; the rest belonged to the previous account
+            m_edits.resize(1);
         m_playlists.clear();
         loadAccount();
         reloadPlaylists();
@@ -295,11 +297,8 @@ void App::reloadPlaylists()
         m_playlistsFailed = !error.isEmpty();
         if (error.isEmpty()) {
             m_playlists.clear();
-            for (const QVariant &item : data.value(QStringLiteral("items")).toList()) {
-                const QVariantMap map = item.toMap();
-                if (map.value(QStringLiteral("kind")) == QLatin1String("playlist") && map.value(QStringLiteral("browseId")) != QLatin1String("VLSE"))
-                    m_playlists.append(map);
-            }
+            addPlaylists(id, data, 1);
+            return;
         }
         emit playlistsChanged();
     };
@@ -311,6 +310,24 @@ void App::reloadPlaylists()
                     else
                         m_api->read(QStringLiteral("guide"), {}, this, apply);
                 });
+}
+
+// The library comes in pages; the sidebar and "Add to playlist" need all of them.
+void App::addPlaylists(int id, const QVariantMap &data, int page)
+{
+    for (const QVariant &item : data.value(QStringLiteral("items")).toList()) {
+        const QVariantMap map = item.toMap();
+        if (map.value(QStringLiteral("kind")) == QLatin1String("playlist") && map.value(QStringLiteral("browseId")) != QLatin1String("VLSE"))
+            m_playlists.append(map);
+    }
+    emit playlistsChanged();
+    const QString more = data.value(QStringLiteral("more")).toString();
+    if (more.isEmpty() || page >= 40)
+        return;
+    m_api->read(QStringLiteral("libraryMore"), {{QStringLiteral("token"), more}}, this, [=, this](const QVariantMap &next, const QString &error) {
+        if (id == m_playlistsRequest && error.isEmpty())
+            addPlaylists(id, next, page + 1);
+    });
 }
 
 // MARK: Library edits
@@ -341,10 +358,8 @@ static QString ratingEndpoint(const QString &status)
 
 void App::rate(const QString &videoId, const QString &status)
 {
-    if (videoId == m_player->videoId()) {
-        m_player->rate(status);
+    if (videoId == m_player->videoId() && m_player->rate(status))
         return;
-    }
     if (!requireAccount(QStringLiteral("Sign in to like songs")))
         return;
     write(ratingEndpoint(status), {{QStringLiteral("target"), QJsonObject{{QStringLiteral("videoId"), videoId}}}}, {}, QStringLiteral("Couldn't update the rating"),
@@ -353,12 +368,20 @@ void App::rate(const QString &videoId, const QString &status)
 
 void App::setSaved(const QString &playlistId, bool saved)
 {
-    if (!requireAccount(QStringLiteral("Sign in to save to your library")) || playlistId.isEmpty())
+    if (!requireAccount(QStringLiteral("Sign in to save to your library")))
         return;
+    if (playlistId.isEmpty()) {
+        emit saveFailed(playlistId, saved);
+        return;
+    }
     write(ratingEndpoint(saved ? QStringLiteral("LIKE") : QStringLiteral("INDIFFERENT")),
           {{QStringLiteral("target"), QJsonObject{{QStringLiteral("playlistId"), bare(playlistId)}}}},
           t(saved ? QStringLiteral("Saved to library") : QStringLiteral("Removed from library")), QStringLiteral("Couldn't update your library"),
-          [this](const QVariantMap &) { reloadPlaylists(); }, [=, this] { emit saveFailed(playlistId); });
+          [=, this](const QVariantMap &) {
+              reloadPlaylists();
+              emit saveDone(playlistId, saved);
+          },
+          [=, this] { emit saveFailed(playlistId, saved); });
 }
 
 void App::subscribe(const QString &channelId, bool on)
@@ -366,7 +389,8 @@ void App::subscribe(const QString &channelId, bool on)
     if (!requireAccount(QStringLiteral("Sign in to subscribe")))
         return;
     write(on ? QStringLiteral("subscription/subscribe") : QStringLiteral("subscription/unsubscribe"), {{QStringLiteral("channelIds"), QJsonArray{channelId}}}, {},
-          QStringLiteral("Couldn't update the subscription"), {}, [=, this] { emit subscribeFailed(channelId); });
+          QStringLiteral("Couldn't update the subscription"), [=, this](const QVariantMap &) { emit subscribeDone(channelId); },
+          [=, this] { emit subscribeFailed(channelId, on); });
 }
 
 void App::createPlaylist(const QString &title, const QString &description, const QString &privacy, const QStringList &videoIds)
@@ -476,9 +500,10 @@ void App::updateTheme()
 {
     const QColor neutral(0x31, 0x31, 0x31);
     const QString artwork = m_player->artwork();
-    if (artwork == m_themeArtwork && m_themeBase != neutral && m_settings->artworkColors)
+    if (artwork == m_themeArtwork && m_settings->artworkColors == m_themeColored)
         return;
     m_themeArtwork = artwork;
+    m_themeColored = m_settings->artworkColors;
     if (artwork.isEmpty() || !m_settings->artworkColors) {
         setTheme(neutral);
         return;
@@ -489,8 +514,12 @@ void App::updateTheme()
     connect(reply, &QNetworkReply::finished, this, [this, reply, artwork] {
         reply->deleteLater();
         const QImage image = QImage::fromData(reply->readAll());
-        if (image.isNull() || artwork != m_player->artwork() || !m_settings->artworkColors)
+        if (artwork != m_player->artwork() || !m_settings->artworkColors)
             return;
+        if (image.isNull()) { // offline: not the previous song's colour
+            setTheme(QColor(0x31, 0x31, 0x31));
+            return;
+        }
         const QColor average = image.scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).pixelColor(0, 0);
         setTheme(QColor::fromHsvF(std::max(0.0f, average.hsvHueF()), std::min(average.hsvSaturationF(), 0.45f), std::clamp(average.valueF(), 0.18f, 0.28f)));
     });

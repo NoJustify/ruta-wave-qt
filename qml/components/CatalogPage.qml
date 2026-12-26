@@ -23,8 +23,10 @@ ScrollPage {
         rest.cancel();
         moreFailed = false;
         more = "";
+        if (op || newArgs) fresh = true; // other content, from its top
         request.run(op ?? operation, newArgs ?? args);
     }
+    property bool fresh: true
     function clear() { info = null; items = []; shelves = []; more = "" }
     function reload() { clear(); request.cancel(); rest.cancel(); if (enabledLoad) load() }
     function loadMore() { if (more && !rest.loading && !request.loading && !moreFailed) rest.run(moreOperation, { token: more }) }
@@ -41,7 +43,8 @@ ScrollPage {
             root.items = [...(data.items ?? [])];
             root.shelves = [...(data.shelves ?? [])];
             root.more = data.more ?? "";
-            root.contentY = 0;
+            if (root.fresh) root.contentY = 0; // a refresh of the same content keeps its place
+            root.fresh = false;
             root.loaded(data);
         }
         onFailed: if (root.info) App.toast(App.t(root.failure)) // the old content stays

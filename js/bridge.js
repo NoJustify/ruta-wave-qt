@@ -59,10 +59,12 @@
     });
     const items = (response?.queueDatas ?? []).map((data) => data?.content).filter(Boolean);
     if (!items.length) return false;
-    const index = playNext ? (state.selectedItemIndex ?? 0) + 1 : state.items.length;
+    // The queue may have changed while the request was out.
+    const now = queueStore()?.getState?.()?.queue ?? state;
+    const index = playNext ? (now.selectedItemIndex ?? 0) + 1 : now.items.length;
     return dispatch({
       type: 'ADD_ITEMS',
-      payload: { nextQueueItemId: state.nextQueueItemId, index, items, shuffleEnabled: false, shouldAssignIds: true },
+      payload: { nextQueueItemId: now.nextQueueItemId, index, items, shuffleEnabled: false, shouldAssignIds: true },
     });
   };
 
@@ -110,11 +112,17 @@
     append: (videoIds) => Array.isArray(videoIds) && videoIds.length > 0 && enqueue(videoIds, false),
   }));
 
+  // Changes to the queue wait for each other: two additions at once would both start from the same queue.
+  const queued = new Set(['enqueue', 'append', 'remove', 'move', 'jump']);
+  let last = Promise.resolve();
   const run = async (action, args) => {
     const operation = typeof action === 'string' ? operations[action] : undefined;
     if (!operation || !Array.isArray(args)) return false;
     try {
-      return (await operation(...args)) === true;
+      if (!queued.has(action)) return (await operation(...args)) === true;
+      const result = last.then(() => operation(...args));
+      last = result.catch(() => {});
+      return (await result) === true;
     } catch (error) {
       return false;
     }

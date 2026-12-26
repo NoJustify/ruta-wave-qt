@@ -83,7 +83,7 @@ jobs:
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
     steps:
-      - run: pacman -Syu --noconfirm --needed git cmake ninja qt6-base qt6-declarative qt6-svg qt6-wayland qt6-webchannel qt6-webengine qt6-websockets
+      - run: pacman -Syu --noconfirm --needed git cmake ninja qt6-base qt6-declarative qt6-svg qt6-wayland qt6-webchannel qt6-webengine
       - uses: actions/checkout@v4
       - name: Build the package
         run: |
@@ -91,14 +91,76 @@ jobs:
           chown -R builder .
           cd packaging/arch
           su builder -c 'MAKEFLAGS=-j$(nproc) makepkg'
+      - name: Install the package and start the app
+        run: |
+          pacman -U --noconfirm packaging/arch/*.pkg.tar.zst
+          QT_QPA_PLATFORM=offscreen rutawave --version
       - uses: actions/upload-artifact@v4
         with:
           name: RutaWave-arch
           path: packaging/arch/*.pkg.tar.zst
           if-no-files-found: error
+  # Each package depends on the Qt of its own distribution, so it is built there.
+  deb:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    steps:
+      - run: >
+          apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build g++ file dpkg-dev
+          desktop-file-utils appstream qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools qt6-webengine-dev
+          qt6-webchannel-dev qt6-svg-dev libgl-dev
+      - uses: actions/checkout@v4
+      - run: desktop-file-validate packaging/rutawave.desktop && appstreamcli validate --no-net packaging/rutawave.metainfo.xml
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+      - name: Package, install and start the app
+        run: |
+          cd build && cpack -G DEB
+          apt-get install -y ./rutawave-qt_*.deb
+          QT_QPA_PLATFORM=offscreen rutawave --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RutaWave-deb
+          path: build/rutawave-qt_*.deb
+          if-no-files-found: error
+  rpm:
+    runs-on: ubuntu-24.04
+    container: fedora:43
+    steps:
+      - run: >
+          dnf install -y git cmake ninja-build gcc-c++ rpm-build qt6-qtbase-devel qt6-qtdeclarative-devel
+          qt6-qtwebengine-devel qt6-qtwebchannel-devel qt6-qtsvg-devel
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+      - name: Package, install and start the app
+        run: |
+          cd build && cpack -G RPM
+          dnf install -y ./rutawave-qt-*.rpm
+          QT_QPA_PLATFORM=offscreen rutawave --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RutaWave-rpm
+          path: build/rutawave-qt-*.rpm
+          if-no-files-found: error
+  # A tag that does not match the files would publish packages under the wrong number.
+  version:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag, the versions in the files and the release notes agree
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -q "project(RutaWave VERSION $v " CMakeLists.txt
+          grep -q "^pkgver=$v$" packaging/arch/PKGBUILD
+          grep -q "<release version=\"$v\"" packaging/rutawave.metainfo.xml
+          test -f "docs/release-$GITHUB_REF_NAME.md"
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, arch]
+    needs: [version, build, arch, deb, rpm]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

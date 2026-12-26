@@ -115,7 +115,7 @@ int main(int argc, char *argv[])
     });
     // One way to the window, so that the mini player closes too.
     const auto raise = [&app] { emit app.showWindow(); };
-    MediaControls *controls = MediaControls::create(&player, window, &qt);
+    MediaControls *controls = MediaControls::create(&player, window, &player); // goes away with the player it reads
     QObject::connect(controls, &MediaControls::raiseRequested, window, raise);
     QObject::connect(controls, &MediaControls::quitRequested, &qt, &QCoreApplication::quit);
     QObject::connect(&tray, &Tray::showWindow, window, raise);

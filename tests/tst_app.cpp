@@ -86,6 +86,16 @@ private slots:
         QVERIFY(!session.isSignedIn());
         QVERIFY(session.cookieHeader().isEmpty());
     }
+    void nothingToRate()
+    {
+        Objects o;
+        QVERIFY(!o.player.rate("LIKE")); // no song: the caller sends the rating itself
+        saveLast(42);
+        o.player.resumeLast();
+        QSignalSpy notices(&o.player, &Player::notice);
+        QVERIFY(o.player.rate("LIKE")); // a guest is asked to sign in
+        QCOMPARE(notices.size(), 1);
+    }
     void resumeIsParked()
     {
         saveLast(42);

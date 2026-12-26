@@ -98,8 +98,10 @@ signals:
     void playlistDeleted(const QString &playlistId);
     void historyEdited();
     void ratingChanged(const QString &videoId, const QString &status);
-    void saveFailed(const QString &playlistId);
-    void subscribeFailed(const QString &channelId);
+    void saveDone(const QString &playlistId, bool saved);
+    void saveFailed(const QString &playlistId, bool wanted);
+    void subscribeDone(const QString &channelId);
+    void subscribeFailed(const QString &channelId, bool wanted);
 
 private:
     static inline App *s_instance = nullptr;
@@ -123,7 +125,9 @@ private:
     QVariantList m_playlists;
     bool m_playlistsFailed = false;
     int m_playlistsRequest = 0;
+    void addPlaylists(int id, const QVariantMap &data, int page);
     QList<std::function<void()>> m_edits; // playlist edits go out one by one, in order
     QColor m_themeBase{0x31, 0x31, 0x31};
     QString m_themeArtwork;
+    bool m_themeColored = false;
 };

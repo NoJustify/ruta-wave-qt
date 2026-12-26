@@ -31,11 +31,11 @@ public:
             m_controls.IsNextEnabled(true);
             m_controls.IsPreviousEnabled(true);
             // Both events arrive on a system thread.
-            m_controls.ButtonPressed([this](const auto &, const media::SystemMediaTransportControlsButtonPressedEventArgs &args) {
+            m_pressed = m_controls.ButtonPressed([this](const auto &, const media::SystemMediaTransportControlsButtonPressedEventArgs &args) {
                 const auto button = args.Button();
                 QMetaObject::invokeMethod(this, [this, button] { press(button); }, Qt::QueuedConnection);
             });
-            m_controls.PlaybackPositionChangeRequested([this](const auto &, const media::PlaybackPositionChangeRequestedEventArgs &args) {
+            m_moved = m_controls.PlaybackPositionChangeRequested([this](const auto &, const media::PlaybackPositionChangeRequestedEventArgs &args) {
                 const double seconds = std::chrono::duration<double>(args.RequestedPlaybackPosition()).count();
                 QMetaObject::invokeMethod(this, [this, seconds] { m_player->seek(seconds); }, Qt::QueuedConnection);
             });
@@ -53,6 +53,18 @@ public:
         updateState();
     }
 
+    // The handlers run on a system thread and point here.
+    ~SmtcControls() override
+    {
+        if (!m_controls)
+            return;
+        try {
+            m_controls.ButtonPressed(m_pressed);
+            m_controls.PlaybackPositionChangeRequested(m_moved);
+        } catch (const winrt::hresult_error &) {
+        }
+    }
+
 private:
     void press(media::SystemMediaTransportControlsButton button)
     {
@@ -66,50 +78,73 @@ private:
         }
     }
 
+    // The system may refuse any of these calls (after Explorer restarts, for one); the music goes on.
+    void failed(const winrt::hresult_error &error)
+    {
+        if (!m_warned)
+            qWarning("System media controls failed: 0x%08x", unsigned(error.code()));
+        m_warned = true;
+    }
+
     static winrt::hstring text(const QString &value) { return winrt::hstring(value.toStdWString()); }
 
     void updateSong()
     {
-        const auto updater = m_controls.DisplayUpdater();
-        updater.ClearAll();
-        if (m_player->hasSong()) {
-            updater.Type(media::MediaPlaybackType::Music);
-            updater.MusicProperties().Title(text(m_player->title()));
-            updater.MusicProperties().Artist(text(m_player->artist()));
-            // Uri throws for anything it cannot parse.
-            if (const QUrl cover(m_player->artwork()); cover.isValid() && cover.scheme() == QLatin1String("https")) {
-                updater.Thumbnail(winrt::Windows::Storage::Streams::RandomAccessStreamReference::CreateFromUri(
-                    winrt::Windows::Foundation::Uri(text(cover.toString(QUrl::FullyEncoded)))));
+        try {
+            const auto updater = m_controls.DisplayUpdater();
+            updater.ClearAll();
+            if (m_player->hasSong()) {
+                updater.Type(media::MediaPlaybackType::Music);
+                updater.MusicProperties().Title(text(m_player->title()));
+                updater.MusicProperties().Artist(text(m_player->artist()));
+                // Uri throws for anything it cannot parse.
+                if (const QUrl cover(m_player->artwork()); cover.isValid() && cover.scheme() == QLatin1String("https")) {
+                    updater.Thumbnail(winrt::Windows::Storage::Streams::RandomAccessStreamReference::CreateFromUri(
+                        winrt::Windows::Foundation::Uri(text(cover.toString(QUrl::FullyEncoded)))));
+                }
             }
+            updater.Update();
+            updateTimeline();
+        } catch (const winrt::hresult_error &error) {
+            failed(error);
         }
-        updater.Update();
-        updateTimeline();
     }
 
     void updateState()
     {
-        // Windows moves the position by itself between updates; no song, no work.
-        const bool playing = m_player->hasSong() && !m_player->isPaused();
-        if (playing != m_timer.isActive())
-            playing ? m_timer.start() : m_timer.stop();
-        using Status = media::MediaPlaybackStatus;
-        m_controls.PlaybackStatus(!m_player->hasSong() ? Status::Closed : m_player->isPaused() ? Status::Paused : Status::Playing);
+        try {
+            // Windows moves the position by itself between updates; no song, no work.
+            const bool playing = m_player->hasSong() && !m_player->isPaused();
+            if (playing != m_timer.isActive())
+                playing ? m_timer.start() : m_timer.stop();
+            using Status = media::MediaPlaybackStatus;
+            m_controls.PlaybackStatus(!m_player->hasSong() ? Status::Closed : m_player->isPaused() ? Status::Paused : Status::Playing);
+        } catch (const winrt::hresult_error &error) {
+            failed(error);
+        }
     }
 
     void updateTimeline()
     {
-        const auto span = [](double seconds) { return std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<double>(seconds)); };
-        media::SystemMediaTransportControlsTimelineProperties timeline;
-        timeline.StartTime(span(0));
-        timeline.MinSeekTime(span(0));
-        timeline.Position(span(m_player->position()));
-        timeline.MaxSeekTime(span(m_player->duration()));
-        timeline.EndTime(span(m_player->duration()));
-        m_controls.UpdateTimelineProperties(timeline);
+        try {
+            const auto span = [](double seconds) { return std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<double>(seconds)); };
+            media::SystemMediaTransportControlsTimelineProperties timeline;
+            timeline.StartTime(span(0));
+            timeline.MinSeekTime(span(0));
+            timeline.Position(span(m_player->position()));
+            timeline.MaxSeekTime(span(m_player->duration()));
+            timeline.EndTime(span(m_player->duration()));
+            m_controls.UpdateTimelineProperties(timeline);
+        } catch (const winrt::hresult_error &error) {
+            failed(error);
+        }
     }
 
     Player *m_player;
     QTimer m_timer;
+    bool m_warned = false;
+    winrt::event_token m_pressed{};
+    winrt::event_token m_moved{};
     media::SystemMediaTransportControls m_controls{nullptr};
 };
 

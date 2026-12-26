@@ -101,8 +101,10 @@ Session::Session(QObject *parent)
     QFile file(m_file);
     if (file.open(QIODevice::ReadOnly)) {
         while (!file.atEnd()) {
-            for (const QNetworkCookie &cookie : QNetworkCookie::parseCookies(file.readLine().trimmed()))
-                m_cookies.insert(cookieKey(cookie), cookie);
+            for (const QNetworkCookie &cookie : QNetworkCookie::parseCookies(file.readLine().trimmed())) {
+                if (cookie.isSessionCookie() || cookie.expirationDate() > QDateTime::currentDateTimeUtc())
+                    m_cookies.insert(cookieKey(cookie), cookie);
+            }
         }
     }
     pushCookies();
@@ -114,6 +116,8 @@ Session::~Session()
 {
     delete m_window;
     delete m_flush;
+    if (m_settle.isActive()) // a change of the last moments
+        save();
     // Qt crashes when a profile goes while its cache is being emptied.
     if (m_clearing) {
         QEventLoop loop;
@@ -193,12 +197,12 @@ void Session::refresh()
     m_ready = true;
     if (signedIn != m_signedIn) {
         m_signedIn = signedIn;
-        if (!signedIn && !first)
-            setPageId({});
         emit signedInChanged();
         if (!first)
             emit identityChanged();
     }
+    if (!signedIn)
+        setPageId({}); // a channel of the account that is gone
     if (first)
         emit ready();
 }
@@ -226,6 +230,7 @@ void Session::adopt(const QList<QNetworkCookie> &cookies)
         return cookie.name() == "SAPISID" && cookie.domain() == QLatin1String(".youtube.com");
     });
     if (signedIn) {
+        const bool another = m_signedIn; // signed in again while the old session still looked alive
         m_cookies.clear();
         m_profile->cookieStore()->deleteAllCookies(); // nothing of the guest or of another account
         for (const QNetworkCookie &cookie : cookies)
@@ -234,6 +239,11 @@ void Session::adopt(const QList<QNetworkCookie> &cookies)
         flushCookies();
         save();
         refresh();
+        if (another) { // refresh() saw no change, but the account may be a different one
+            m_pageId.clear();
+            QSettings().remove(QStringLiteral("account/pageId"));
+            emit identityChanged();
+        }
     }
     emit signInFinished(signedIn);
 }

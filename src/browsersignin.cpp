@@ -11,7 +11,15 @@
 #include <QThread>
 #include <QTimeZone>
 #include <QUrl>
+#include <QSocketNotifier>
+
+#ifdef Q_OS_UNIX
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#else
 #include <QWebSocket>
+#endif
 
 namespace {
 
@@ -34,30 +42,19 @@ BrowserSignIn::BrowserSignIn(QObject *parent)
     : QObject(parent)
     , m_dir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/sign-in"))
 {
-    QDir(m_dir).removeRecursively(); // left behind if the app was killed during a sign-in
+    removeProfile(); // left behind if the app was killed during a sign-in
     m_watch.setInterval(1000);
     connect(&m_watch, &QTimer::timeout, this, &BrowserSignIn::closeWhenSignedIn);
+#ifndef Q_OS_UNIX
     m_poll.setInterval(100);
     connect(&m_poll, &QTimer::timeout, this, &BrowserSignIn::connectToBrowser);
+#endif
     m_timeout.setSingleShot(true);
     m_timeout.setInterval(20000);
     connect(&m_timeout, &QTimer::timeout, this, [this] { finish({}); });
 }
 
-BrowserSignIn::~BrowserSignIn()
-{
-    if (m_browser) {
-        m_browser->disconnect(this);
-        m_browser->terminate();
-        if (!m_browser->waitForFinished(2000)) {
-            m_browser->kill();
-            m_browser->waitForFinished(1000);
-        }
-    }
-    // The browser's helper processes may still be writing for a moment.
-    for (int i = 0; i < 20 && QDir(m_dir).exists() && !QDir(m_dir).removeRecursively(); ++i)
-        QThread::msleep(50);
-}
+BrowserSignIn::~BrowserSignIn() { stop(); }
 
 // Only browsers built on Chromium can hand the session over; the default one is preferred. Brave Origin is left out:
 // in a new profile it shows its own start page instead of the address it was given.
@@ -100,16 +97,25 @@ QString BrowserSignIn::findBrowser()
     return {};
 }
 
-QProcess *BrowserSignIn::run(const QStringList &arguments)
+QProcess *BrowserSignIn::run(const QStringList &arguments, const std::function<void(QProcess *)> &prepare)
 {
     auto *browser = new QProcess(this);
     browser->setStandardOutputFile(QProcess::nullDevice());
     browser->setStandardErrorFile(QProcess::nullDevice());
+    if (prepare)
+        prepare(browser);
     // The profile lives for minutes, so it needs no key from the system wallet, which would ask for a password.
     browser->start(m_program, QStringList{QStringLiteral("--user-data-dir=") + QDir::toNativeSeparators(m_dir), QStringLiteral("--no-first-run"),
         QStringLiteral("--no-default-browser-check"), QStringLiteral("--disable-background-mode"), QStringLiteral("--password-store=basic")} + arguments);
     m_browser = browser;
     return browser;
+}
+
+// The browser's helper processes may still be writing for a moment, and Windows keeps their files locked.
+void BrowserSignIn::removeProfile()
+{
+    for (int i = 0; i < 20 && QDir(m_dir).exists() && !QDir(m_dir).removeRecursively(); ++i)
+        QThread::msleep(50);
 }
 
 bool BrowserSignIn::start(const QUrl &url)
@@ -119,7 +125,7 @@ bool BrowserSignIn::start(const QUrl &url)
     m_program = findBrowser();
     if (m_program.isEmpty())
         return false;
-    QDir(m_dir).removeRecursively();
+    removeProfile();
     QDir().mkpath(m_dir);
     QFile::setPermissions(m_dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 
@@ -145,8 +151,10 @@ void BrowserSignIn::closeWhenSignedIn()
     if (!history.open(QIODevice::ReadOnly) || !hasReachedMusic(history.readAll()))
         return;
     m_watch.stop();
-    if (m_browser)
-        m_browser->terminate(); // an orderly exit, which saves the cookies
+    if (QProcess *browser = m_browser) {
+        browser->terminate(); // an orderly exit, which saves the cookies
+        QTimer::singleShot(5000, browser, &QProcess::kill); // for a browser that does not listen
+    }
 }
 
 // Google's own pages carry the address too, as "continue=https://music.youtube.com/"; that is not a visit.
@@ -160,7 +168,91 @@ bool BrowserSignIn::hasReachedMusic(const QByteArray &history)
     return false;
 }
 
-// The window is closed: the same browser, now without a window, reads the profile it has just written.
+void BrowserSignIn::answered(const QByteArray &message)
+{
+    const QJsonObject answer = QJsonDocument::fromJson(message).object();
+    if (answer.value(QLatin1String("id")).toInt() == 1)
+        finish(parseCookies(answer.value(QLatin1String("result")).toObject().value(QLatin1String("cookies")).toArray()));
+}
+
+#ifdef Q_OS_UNIX
+
+// The window is closed: the same browser, now without a window, reads the profile it has just written. It is asked
+// over a pair of pipes that only the two processes hold; a debugging port would be open to every local program.
+void BrowserSignIn::collect()
+{
+    m_watch.stop();
+    int toBrowser[2], fromBrowser[2];
+    if (::pipe2(toBrowser, O_CLOEXEC) != 0) {
+        finish({});
+        return;
+    }
+    if (::pipe2(fromBrowser, O_CLOEXEC) != 0) {
+        ::close(toBrowser[0]);
+        ::close(toBrowser[1]);
+        finish({});
+        return;
+    }
+    // The browser expects its ends as descriptors 3 and 4; ours must not sit there before they are moved.
+    const int reads = ::fcntl(toBrowser[0], F_DUPFD_CLOEXEC, 5), writes = ::fcntl(fromBrowser[1], F_DUPFD_CLOEXEC, 5);
+    ::close(toBrowser[0]);
+    ::close(fromBrowser[1]);
+    QProcess *browser = run({QStringLiteral("--headless=new"), QStringLiteral("--remote-debugging-pipe"), QStringLiteral("about:blank")},
+                            [reads, writes](QProcess *process) {
+                                process->setChildProcessModifier([reads, writes] {
+                                    ::dup2(reads, 3);
+                                    ::dup2(writes, 4);
+                                });
+                            });
+    ::close(reads);
+    ::close(writes);
+    m_toBrowser = toBrowser[1];
+    m_fromBrowser = fromBrowser[0];
+    connect(browser, &QProcess::finished, this, [this] { finish({}); });
+    connect(browser, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            finish({});
+    });
+    m_notifier = new QSocketNotifier(m_fromBrowser, QSocketNotifier::Read, this);
+    connect(m_notifier, &QSocketNotifier::activated, this, [this] {
+        char data[65536];
+        const ssize_t count = ::read(m_fromBrowser, data, sizeof data);
+        if (count <= 0) {
+            if (count == 0 || errno != EINTR)
+                finish({});
+            return;
+        }
+        m_answer.append(data, count);
+        // Messages end with a zero byte.
+        for (qsizetype end = m_answer.indexOf('\0'); end >= 0 && m_notifier; end = m_answer.indexOf('\0')) {
+            const QByteArray message = m_answer.left(end);
+            m_answer.remove(0, end + 1);
+            answered(message);
+        }
+    });
+    static const char request[] = R"({"id":1,"method":"Storage.getCookies"})";
+    if (::write(m_toBrowser, request, sizeof request) != ssize_t(sizeof request)) { // with the closing zero
+        finish({});
+        return;
+    }
+    m_timeout.start();
+}
+
+void BrowserSignIn::closeChannel()
+{
+    delete m_notifier;
+    m_notifier = nullptr;
+    if (m_toBrowser >= 0)
+        ::close(m_toBrowser);
+    if (m_fromBrowser >= 0)
+        ::close(m_fromBrowser);
+    m_toBrowser = m_fromBrowser = -1;
+    m_answer.clear();
+}
+
+#else
+
+// Windows: the browser publishes a debugging port in its profile, and is asked over a WebSocket.
 void BrowserSignIn::collect()
 {
     m_watch.stop();
@@ -188,14 +280,23 @@ void BrowserSignIn::connectToBrowser()
     connect(m_socket, &QWebSocket::connected, this, [this] {
         m_socket->sendTextMessage(QStringLiteral(R"({"id":1,"method":"Storage.getCookies"})"));
     });
-    connect(m_socket, &QWebSocket::textMessageReceived, this, [this](const QString &message) {
-        const QJsonObject answer = QJsonDocument::fromJson(message.toUtf8()).object();
-        if (answer.value(QLatin1String("id")).toInt() == 1)
-            finish(parseCookies(answer.value(QLatin1String("result")).toObject().value(QLatin1String("cookies")).toArray()));
-    });
+    connect(m_socket, &QWebSocket::textMessageReceived, this, [this](const QString &message) { answered(message.toUtf8()); });
     connect(m_socket, &QWebSocket::errorOccurred, this, [this] { finish({}); });
     m_socket->open(QUrl(QStringLiteral("ws://127.0.0.1:") + QString::fromLatin1(lines[0].trimmed()) + QString::fromLatin1(lines[1].trimmed())));
 }
+
+void BrowserSignIn::closeChannel()
+{
+    m_poll.stop();
+    if (m_socket) {
+        m_socket->disconnect(this);
+        m_socket->abort();
+        m_socket->deleteLater();
+        m_socket = nullptr;
+    }
+}
+
+#endif
 
 void BrowserSignIn::finish(const QList<QNetworkCookie> &cookies)
 {
@@ -203,40 +304,25 @@ void BrowserSignIn::finish(const QList<QNetworkCookie> &cookies)
     emit finished(cookies);
 }
 
-void BrowserSignIn::cancel()
-{
-    if (m_browser)
-        m_browser->terminate();
-    stop();
-}
+void BrowserSignIn::cancel() { stop(); }
 
+// Nothing of the profile is needed any more, so the browser is not asked nicely: it must be gone before its
+// files are, and before another sign-in starts in the same folder.
 void BrowserSignIn::stop()
 {
     m_watch.stop();
-    m_poll.stop();
     m_timeout.stop();
-    if (m_socket) {
-        m_socket->disconnect(this);
-        m_socket->sendTextMessage(QStringLiteral(R"({"id":2,"method":"Browser.close"})"));
-        m_socket->flush();
-        m_socket->deleteLater();
-        m_socket = nullptr;
-    }
+    closeChannel();
     if (QProcess *browser = m_browser) {
         m_browser = nullptr;
         browser->disconnect(this);
-        const auto cleanUp = [this, browser] {
-            browser->deleteLater();
-            if (!m_browser) // no new sign-in has started meanwhile
-                QDir(m_dir).removeRecursively();
-        };
-        if (browser->state() == QProcess::NotRunning) {
-            cleanUp();
-        } else {
-            connect(browser, &QProcess::finished, this, cleanUp);
-            QTimer::singleShot(3000, browser, &QProcess::kill);
+        if (browser->state() != QProcess::NotRunning) {
+            browser->kill();
+            browser->waitForFinished(3000);
         }
+        browser->deleteLater();
     }
+    removeProfile();
 }
 
 QList<QNetworkCookie> BrowserSignIn::parseCookies(const QJsonArray &cookies)

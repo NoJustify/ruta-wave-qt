@@ -14,6 +14,9 @@
     <p xml:lang="uk">Огляд, пошук і програвання YouTube Music у нативному інтерфейсі Qt: медіаклавіші, трей, мініплеєр і тексти пісень. Неофіційний застосунок, не пов’язаний із Google чи YouTube.</p>
   </description>
   <launchable type="desktop-id">rutawave.desktop</launchable>
+  <provides>
+    <binary>rutawave</binary>
+  </provides>
   <url type="homepage">https://github.com/NoJustify/ruta-wave-qt</url>
   <url type="bugtracker">https://github.com/NoJustify/ruta-wave-qt/issues</url>
   <screenshots>

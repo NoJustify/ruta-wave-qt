@@ -82,7 +82,9 @@ Sheet {
             Image { source: "qrc:/assets/rutawave.svg"; sourceSize: Qt.size(192, 192); width: 96; height: 96; anchors.horizontalCenter: parent.horizontalCenter }
             Caption { text: "RutaWave " + App.version; font.pixelSize: 20; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
             Caption { width: 440; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; color: Theme.textSecondary; text: App.t("Qt version of RutaWave by Oleksii Kruhlyk. An unofficial app, not affiliated with Google or YouTube.") }
-            Caption { text: "github.com/AratKruglik/ruta-wave"; color: Theme.link; anchors.horizontalCenter: parent.horizontalCenter
+            Caption { text: "github.com/NoJustify/ruta-wave-qt"; color: Theme.link; anchors.horizontalCenter: parent.horizontalCenter
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Qt.openUrlExternally("https://github.com/NoJustify/ruta-wave-qt") } }
+            Caption { text: App.t("The original for macOS:") + " github.com/AratKruglik/ruta-wave"; color: Theme.textSecondary; font.pixelSize: 12; anchors.horizontalCenter: parent.horizontalCenter
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Qt.openUrlExternally("https://github.com/AratKruglik/ruta-wave") } }
         }
     }

@@ -196,6 +196,11 @@ void Player::ensurePage()
 
     connect(m_page, &QWebEnginePage::loadFinished, this, [this](bool ok) {
         // A blocked redirect or a superseded load also ends here; the watchdog decides.
+        if (!ok && m_superseded > 0) {
+            --m_superseded; // the load before this one, not a failure of the current one
+            return;
+        }
+        m_loading = false;
         if (!ok && m_watchdog.isActive())
             m_watchdog.start(5000);
     });
@@ -213,7 +218,8 @@ void Player::destroyPage()
         m_page->deleteLater();
         m_page = nullptr;
     }
-    m_ready = m_buffering = m_ad = false;
+    m_ready = m_buffering = m_ad = m_adHeld = m_loading = false;
+    m_superseded = 0;
 }
 
 // Gives the page's memory back; play() brings it up again at the same place.
@@ -244,6 +250,7 @@ void Player::reset()
     m_like = QStringLiteral("INDIFFERENT");
     m_targetVideo.clear();
     m_targetList.clear();
+    m_songList.clear();
     m_document.clear();
     m_resumeAt = -1;
     m_restoreQueue.clear();
@@ -294,8 +301,11 @@ void Player::navigate()
     m_staleDocument = m_document;
     m_ready = false;
     m_buffering = false;
-    m_ad = false;
+    m_ad = m_adHeld = false;
     m_watchdog.start(kLoadTimeout);
+    if (m_loading)
+        ++m_superseded;
+    m_loading = true;
     m_page->load(url);
     emit stateChanged();
 }
@@ -322,6 +332,15 @@ void Player::failStart(const QString &text)
     m_pending.clear();
     m_paused = true;
     setStarting(false);
+    if (!m_song.isEmpty() && (m_targetVideo != videoId() || m_targetList != m_songList)) {
+        // The song shown again is the one before the failed pick: Play must bring that one back.
+        m_targetVideo = videoId();
+        m_targetList = m_songList;
+        destroyPage();
+        m_resumeAt = m_elapsed;
+        m_holdPause = true;
+        m_restoreQueue.clear();
+    }
     emit songChanged();
     emit notice(text);
 }
@@ -539,14 +558,14 @@ void Player::setLike(const QString &status)
     emit likeChanged();
 }
 
-void Player::rate(const QString &status)
+bool Player::rate(const QString &status)
 {
     const QString rated = videoId();
     if (rated.isEmpty() || !m_pending.isEmpty())
-        return;
+        return false; // another song is on its way: the like button shows nothing to change
     if (!m_session->isSignedIn()) {
         emit notice(QStringLiteral("Sign in to like songs"));
-        return;
+        return true;
     }
     const QString previous = m_like;
     setLike(status);
@@ -560,6 +579,7 @@ void Player::rate(const QString &status)
                      emit this->rated(rated, previous);
                      emit notice(QStringLiteral("Couldn't update the rating"));
                  });
+    return true;
 }
 
 // MARK: Queue
@@ -598,22 +618,32 @@ void Player::jump(int index)
                {{QStringLiteral("title"), str(entry, "title")}, {QStringLiteral("subtitle"), str(entry, "artist")}, {QStringLiteral("thumb"), str(entry, "artwork")}});
 }
 
+// Rows are removed and moved in the page's own queue, by their place in it; while the page is away or still
+// filling the queue, the places shown here are not its places.
+bool Player::canEditQueue()
+{
+    if (m_ready && m_resumeAt < 0)
+        return true;
+    emit notice(QStringLiteral("Start playback to change the queue"));
+    return false;
+}
+
 void Player::removeFromQueue(int index)
 {
-    if (const QJsonArray args = row(index); !args.isEmpty() && index != queueIndex()) {
+    if (const QJsonArray args = row(index); !args.isEmpty() && index != queueIndex() && canEditQueue()) {
         m_queueEdited = true;
-        runWhenUp(QStringLiteral("remove"), args);
+        run(QStringLiteral("remove"), args);
     }
 }
 
 void Player::moveInQueue(int from, int to)
 {
     QJsonArray args = row(from);
-    if (args.isEmpty() || from == to || to < 0 || to >= m_queue.size())
+    if (args.isEmpty() || from == to || to < 0 || to >= m_queue.size() || !canEditQueue())
         return;
     args.append(m_queueOffset + to);
     m_queueEdited = true;
-    runWhenUp(QStringLiteral("move"), args);
+    run(QStringLiteral("move"), args);
 }
 
 // MARK: Starting playback
@@ -656,7 +686,7 @@ void Player::playItem(const QVariantMap &item)
         playTarget(target, item);
     } else if (kind == QLatin1String("podcast")) {
         // Up next drops episode rows, so the show page names the first episode.
-        const int id = ++m_requestId;
+        const int id = newRequest();
         m_api->read(QStringLiteral("podcast"), {{QStringLiteral("browseId"), str(item, "browseId")}}, this, [=, this](const QVariantMap &page, const QString &) {
             if (id != m_requestId)
                 return;
@@ -673,15 +703,27 @@ void Player::playItem(const QVariantMap &item)
     }
 }
 
+// A newer request replaces a pick whose first track is still being looked up; nothing else would end its wait.
+int Player::newRequest()
+{
+    if (m_resolving) {
+        m_resolving = false;
+        m_pending.clear();
+        setStarting(false);
+        emit songChanged();
+    }
+    return ++m_requestId;
+}
+
 void Player::playTarget(const QVariantMap &target, const QVariantMap &preview, bool shuffle)
 {
-    const int id = ++m_requestId;
     const QString videoId = str(target, "videoId");
     const QString list = str(target, "playlistId");
     if (videoId.isEmpty() && list.isEmpty()) {
         emit notice(QStringLiteral("Couldn't play this"));
         return;
     }
+    const int id = newRequest();
     setPending(preview);
     m_shuffleOnce = shuffle;
     m_resolving = false;
@@ -718,7 +760,7 @@ void Player::startRadio(const QVariantMap &item)
     if (list.isEmpty())
         list = bare(str(item, "browseId"));
     if (kind == QLatin1String("artist")) {
-        const int id = ++m_requestId;
+        const int id = newRequest();
         m_api->read(QStringLiteral("artist"), {{QStringLiteral("browseId"), str(item, "browseId")}}, this, [=, this](const QVariantMap &page, const QString &) {
             if (id == m_requestId)
                 playTarget(page.value(QStringLiteral("radio")).toMap(), item);
@@ -768,7 +810,7 @@ void Player::resumeLast()
         return;
     m_song = last;
     m_targetVideo = str(last, "videoId");
-    m_targetList = str(last, "playlistId");
+    m_targetList = m_songList = str(last, "playlistId");
     m_elapsed = m_resumeAt = std::max(0.0, last.value(QStringLiteral("position")).toDouble());
     m_holdPause = true;
     emit songChanged();
@@ -784,7 +826,7 @@ void Player::savePosition()
         return;
     m_savedPosition = m_elapsed;
     m_settings.setValue(QStringLiteral("player/last"), QVariantMap{
-        {QStringLiteral("videoId"), videoId()}, {QStringLiteral("playlistId"), m_targetList}, {QStringLiteral("position"), m_elapsed},
+        {QStringLiteral("videoId"), videoId()}, {QStringLiteral("playlistId"), m_songList}, {QStringLiteral("position"), m_elapsed},
         {QStringLiteral("title"), m_song.value(QStringLiteral("title"))}, {QStringLiteral("artist"), m_song.value(QStringLiteral("artist"))},
         {QStringLiteral("artwork"), m_song.value(QStringLiteral("artwork"))}, {QStringLiteral("duration"), m_song.value(QStringLiteral("duration"))}});
 }
@@ -814,11 +856,9 @@ void Player::postMessage(const QString &document, const QString &text)
         handleSong(message);
     } else if (type == QLatin1String("playback")) {
         const bool paused = message.value(QLatin1String("paused")).toBool();
-        if (!paused && m_holdPause) {
+        // The hold ends only with the user's own command: the page also reports "paused" before it starts by itself.
+        if (!paused && m_holdPause)
             run(QStringLiteral("pause"));
-        } else if (paused && m_holdPause && m_resumeAt < 0) {
-            m_holdPause = false; // up, sought and paused: from here on the user decides
-        }
         if (!paused && !m_holdPause) {
             m_wantsPlay = false;
             if (!m_ad && m_pending.isEmpty())
@@ -826,7 +866,7 @@ void Player::postMessage(const QString &document, const QString &text)
         }
         const bool changed = paused != m_paused;
         m_paused = paused;
-        if (time >= 0 && m_resumeAt < 0)
+        if (time >= 0 && m_resumeAt < 0 && !m_ad)
             m_elapsed = time;
         if (changed && paused)
             savePosition();
@@ -834,7 +874,10 @@ void Player::postMessage(const QString &document, const QString &text)
         emit positionChanged();
         emit seeked();
     } else if (type == QLatin1String("time")) {
-        if (time < 0 || m_resumeAt >= 0)
+        // A pause sent before the page's player is fully up may be lost; time moving on shows that it was.
+        if (m_holdPause && !m_paused)
+            run(QStringLiteral("pause"));
+        if (time < 0 || m_resumeAt >= 0 || m_ad)
             return;
         m_elapsed = time;
         if (m_starting && !m_paused && !m_ad && m_pending.isEmpty())
@@ -875,6 +918,15 @@ void Player::postMessage(const QString &document, const QString &text)
         emit queueChanged();
     } else if (type == QLatin1String("ad")) {
         m_ad = message.value(QLatin1String("ad")).toBool();
+        // No song is reported during an ad, and an ad may be longer than the wait for a load.
+        if (m_ad && m_watchdog.isActive()) {
+            m_watchdog.stop();
+            m_adHeld = true;
+        } else if (!m_ad && m_adHeld) {
+            m_adHeld = false;
+            if (!m_pending.isEmpty() || m_resumeAt >= 0)
+                m_watchdog.start(kLoadTimeout);
+        }
         emit stateChanged();
     } else if (type == QLatin1String("buffering")) {
         m_buffering = message.value(QLatin1String("buffering")).toBool();
@@ -945,6 +997,7 @@ void Player::handleSong(const QJsonObject &message)
     for (const auto &[action, args] : std::exchange(m_whenUp, {}))
         run(action, args);
     m_targetVideo = id;
+    m_songList = m_targetList;
     if (!m_paused && !m_ad)
         m_starting = false;
     emit songChanged();

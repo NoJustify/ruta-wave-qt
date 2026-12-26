@@ -33,6 +33,7 @@ Rectangle {
         Loader {
             width: parent.width
             height: parent.height - tabs.height - parent.spacing
+            active: root.visible // a hidden panel would go on asking for lyrics and related songs
             sourceComponent: Nav.playerTab === "lyrics" ? lyrics : Nav.playerTab === "related" ? related : queue
         }
     }
