@@ -177,3 +177,58 @@ jobs:
         run: |
           cd files && sha256sum * > SHA256SUMS && cd ..
           gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "RutaWave (Qt) ${GITHUB_REF_NAME#v}" --notes-file "docs/release-$GITHUB_REF_NAME.md"
+  # After a release: the package is built from the released source and pushed to the AUR.
+  # A manual run checks the latest release the same way and pushes nothing.
+  aur:
+    if: ${{ !cancelled() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    needs: release
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git openssh
+      - uses: actions/checkout@v4
+      - name: Fill in the version and the checksum
+        run: |
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            latest=$(curl -sSfL --retry 5 -o /dev/null -w '%{url_effective}' "$repo/releases/latest")
+            tag="${latest##*/}"
+          fi
+          [[ "$tag" =~ ^v[0-9]+(\.[0-9]+)+$ ]] || { echo "Not a release tag: $tag"; exit 1; }
+          curl -sSfL --retry 5 --retry-all-errors -o source.tar.gz "$repo/archive/refs/tags/$tag.tar.gz"
+          sum=$(sha256sum source.tar.gz | cut -d' ' -f1)
+          mkdir /aur && cp packaging/aur/PKGBUILD /aur/ && cd /aur
+          sed -i "s/^pkgver=.*/pkgver=${tag#v}/; s/^pkgrel=.*/pkgrel=1/; s/^sha256sums=.*/sha256sums=('$sum')/" PKGBUILD
+          cat PKGBUILD
+        shell: bash
+      - name: Build the package
+        run: |
+          useradd -m builder
+          chown -R builder /aur
+          cd /aur
+          (. ./PKGBUILD && pacman -S --noconfirm --needed "${depends[@]}" "${makedepends[@]}")
+          su builder -c 'makepkg --printsrcinfo > .SRCINFO && MAKEFLAGS=-j$(nproc) makepkg'
+          pacman -U --noconfirm "$(su builder -c 'makepkg --packagelist' | grep -v -- -debug-)"
+          QT_QPA_PLATFORM=offscreen rutawave --version
+        shell: bash
+      - name: Push to the AUR
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          [ -n "$AUR_SSH_KEY" ] || { echo "The AUR_SSH_KEY secret is not set"; exit 1; }
+          mkdir -m 700 /aur-ssh
+          (umask 077; printf '%s\n' "$AUR_SSH_KEY" | tr -d '\r' > /aur-ssh/key)
+          # The key published on aur.archlinux.org: SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > /aur-ssh/hosts
+          export GIT_SSH_COMMAND='ssh -i /aur-ssh/key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/aur-ssh/hosts -o StrictHostKeyChecking=yes'
+          git clone ssh://aur@aur.archlinux.org/rutawave-qt.git /aur-repo
+          cp /aur/PKGBUILD /aur/.SRCINFO /aur-repo/
+          cd /aur-repo
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then echo "The AUR already has this version"; exit 0; fi
+          git -c user.name='Bohdan Shtoiko' -c user.email='nojustify.dev@gmail.com' commit -m "Update to ${GITHUB_REF_NAME#v}"
+          git push origin HEAD:master
+        shell: bash
