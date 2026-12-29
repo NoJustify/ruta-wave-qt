@@ -213,8 +213,8 @@ jobs:
           pacman -U --noconfirm "$(su builder -c 'makepkg --packagelist' | grep -v -- -debug-)"
           QT_QPA_PLATFORM=offscreen rutawave --version
         shell: bash
-      - name: Push to the AUR
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Push to the AUR (a manual run only signs in and shows the changes)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         env:
           AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
         run: |
@@ -229,6 +229,7 @@ jobs:
           cd /aur-repo
           git add PKGBUILD .SRCINFO
           if git diff --cached --quiet; then echo "The AUR already has this version"; exit 0; fi
+          if [ "$GITHUB_REF_TYPE" != tag ]; then git diff --cached; echo "Not a release: nothing is pushed"; exit 0; fi
           git -c user.name='Bohdan Shtoiko' -c user.email='nojustify.dev@gmail.com' commit -m "Update to ${GITHUB_REF_NAME#v}"
           git push origin HEAD:master
         shell: bash
