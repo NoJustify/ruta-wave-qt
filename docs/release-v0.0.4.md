@@ -1,3 +1,5 @@
+## English
+
 **New**
 - KDE Plasma widget: the current song, controls, like and dislike, and the queue. Install the package, then right-click the panel or desktop → "Add Widgets" → RutaWave.
 - Likes and dislikes are shown in lists and in the queue. The thumbs are outlined until you rate the song.
@@ -9,6 +11,15 @@
 - A like or dislike was not shown when the song was chosen again.
 - Slow wheel scrolling, and volume that changed too fast on some mice and touchpads.
 - "Restart now" in Settings closed the app without starting it again on some desktops.
+
+**Files**
+- **Windows 10/11 (64-bit):** `.exe` installer or `.zip`. Not signed, so SmartScreen may warn you.
+- **Arch Linux:** `sudo pacman -U rutawave-qt-0.0.4-1-x86_64.pkg.tar.zst`
+- **Debian 13 and newer:** `sudo apt install ./rutawave-qt_0.0.4_amd64.deb`
+- **Fedora 43:** `sudo dnf install ./rutawave-qt-0.0.4-1.x86_64.rpm`
+- **Other distributions:** build from source, see the README.
+
+## Українська
 
 **Нове**
 - Віджет для KDE Plasma: поточна пісня, керування, лайк і дизлайк, черга. Встановіть пакет, потім клацніть правою кнопкою на панелі чи стільниці → «Додати віджети» → RutaWave.
@@ -22,9 +33,9 @@
 - Повільне гортання коліщатком і надто швидка зміна гучності на деяких мишах і тачпадах.
 - «Перезапустити» в налаштуваннях на деяких системах закривало застосунок і не запускало його знову.
 
-**Files / Файли**
-- **Windows 10/11 (64-bit):** `.exe` installer or `.zip`. Not signed, so SmartScreen may warn you.
+**Файли**
+- **Windows 10/11 (64 біти):** інсталятор `.exe` або `.zip`. Файли не підписані, тому SmartScreen може показати попередження.
 - **Arch Linux:** `sudo pacman -U rutawave-qt-0.0.4-1-x86_64.pkg.tar.zst`
-- **Debian 13 and newer:** `sudo apt install ./rutawave-qt_0.0.4_amd64.deb`
+- **Debian 13 і новіші:** `sudo apt install ./rutawave-qt_0.0.4_amd64.deb`
 - **Fedora 43:** `sudo dnf install ./rutawave-qt-0.0.4-1.x86_64.rpm`
-- **Other distributions:** build from source, see the README.
+- **Інші дистрибутиви:** збірка з коду, див. README.
