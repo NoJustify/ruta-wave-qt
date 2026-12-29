@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.0.5
 
 - The browser window closes right after the sign-in; it used to stay on YouTube Music for up to ten seconds. The app
   shows that it is loading meanwhile.
