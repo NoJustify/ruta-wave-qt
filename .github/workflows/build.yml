@@ -201,7 +201,8 @@ jobs:
           sha256sum * > ../windows && grep -vF win64 ../SHA256SUMS | cat - ../windows > SHA256SUMS
           cat SHA256SUMS
           gh release upload "$GITHUB_REF_NAME" * --clobber
-  # After a release: the package is built from the released source and pushed to the AUR.
+  # After a release: rutawave-qt, built from the released source, and rutawave-qt-bin, with the released binary,
+  # are pushed to the AUR.
   # A manual run checks the latest release the same way and pushes nothing.
   aur:
     if: ${{ !cancelled() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch') }}
@@ -221,21 +222,32 @@ jobs:
             tag="${latest##*/}"
           fi
           [[ "$tag" =~ ^v[0-9]+(\.[0-9]+)+$ ]] || { echo "Not a release tag: $tag"; exit 1; }
-          curl -sSfL --retry 5 --retry-all-errors -o source.tar.gz "$repo/archive/refs/tags/$tag.tar.gz"
-          sum=$(sha256sum source.tar.gz | cut -d' ' -f1)
-          mkdir /aur && cp packaging/aur/PKGBUILD /aur/ && cd /aur
-          sed -i "s/^pkgver=.*/pkgver=${tag#v}/; s/^pkgrel=.*/pkgrel=1/; s/^sha256sums=.*/sha256sums=('$sum')/" PKGBUILD
-          cat PKGBUILD
+          version="${tag#v}"
+          mkdir /aur && cp -r packaging/aur/. /aur/ && cd /aur
+          fetch() { curl -sSfL --retry 5 --retry-all-errors -o "$1" "$2"; }
+          fetch source "$repo/archive/refs/tags/$tag.tar.gz"
+          fetch binary "$repo/releases/download/$tag/rutawave-qt-$version-1-x86_64.pkg.tar.zst"
+          fill() { sed -i "s/^pkgver=.*/pkgver=$version/; s/^pkgrel=.*/pkgrel=1/; s/^sha256sums=.*/sha256sums=('$(sha256sum "$2" | cut -d' ' -f1)')/" "$1/PKGBUILD"; }
+          fill rutawave-qt source
+          fill rutawave-qt-bin binary
+          # The binary does not start with a Qt older than the one it was built with.
+          qt=$(bsdtar -xOf binary .BUILDINFO | sed -nE 's/^installed = qt6-base-([0-9]+\.[0-9]+)\..*/\1/p')
+          [ -n "$qt" ]
+          sed -i -E "/^depends=/s/>=[0-9.]+/>=$qt/g" rutawave-qt-bin/PKGBUILD
+          cat */PKGBUILD
         shell: bash
-      - name: Build the package
+      - name: Build the packages
         run: |
           useradd -m builder
           chown -R builder /aur
-          cd /aur
-          (. ./PKGBUILD && pacman -S --noconfirm --needed "${depends[@]}" "${makedepends[@]}")
-          su builder -c 'makepkg --printsrcinfo > .SRCINFO && MAKEFLAGS=-j$(nproc) makepkg'
-          pacman -U --noconfirm "$(su builder -c 'makepkg --packagelist' | grep -v -- -debug-)"
-          QT_QPA_PLATFORM=offscreen rutawave --version
+          for name in rutawave-qt rutawave-qt-bin; do
+            cd "/aur/$name"
+            (. ./PKGBUILD && pacman -S --noconfirm --needed "${depends[@]}" "${makedepends[@]}")
+            su builder -c 'makepkg --printsrcinfo > .SRCINFO && MAKEFLAGS=-j$(nproc) makepkg'
+            pacman -U --noconfirm "$(su builder -c 'makepkg --packagelist' | grep -v -- -debug-)"
+            QT_QPA_PLATFORM=offscreen rutawave --version
+            pacman -R --noconfirm "$name"
+          done
         shell: bash
       - name: Push to the AUR (a manual run only signs in and shows the changes)
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
@@ -248,12 +260,14 @@ jobs:
           # The key published on aur.archlinux.org: SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4
           echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > /aur-ssh/hosts
           export GIT_SSH_COMMAND='ssh -i /aur-ssh/key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/aur-ssh/hosts -o StrictHostKeyChecking=yes'
-          git clone ssh://aur@aur.archlinux.org/rutawave-qt.git /aur-repo
-          cp /aur/PKGBUILD /aur/.SRCINFO /aur-repo/
-          cd /aur-repo
-          git add PKGBUILD .SRCINFO
-          if git diff --cached --quiet; then echo "The AUR already has this version"; exit 0; fi
-          if [ "$GITHUB_REF_TYPE" != tag ]; then git diff --cached; echo "Not a release: nothing is pushed"; exit 0; fi
-          git -c user.name='Bohdan Shtoiko' -c user.email='nojustify.dev@gmail.com' commit -m "Update to ${GITHUB_REF_NAME#v}"
-          git push origin HEAD:master
+          for name in rutawave-qt rutawave-qt-bin; do
+            git clone "ssh://aur@aur.archlinux.org/$name.git" "/aur-repo/$name"
+            cd "/aur-repo/$name"
+            cp "/aur/$name/PKGBUILD" "/aur/$name/.SRCINFO" .
+            git add PKGBUILD .SRCINFO
+            if git diff --cached --quiet; then echo "The AUR already has this version of $name"; continue; fi
+            if [ "$GITHUB_REF_TYPE" != tag ]; then git diff --cached; echo "Not a release: nothing is pushed"; continue; fi
+            git -c user.name='Bohdan Shtoiko' -c user.email='nojustify.dev@gmail.com' commit -m "Update to ${GITHUB_REF_NAME#v}"
+            git push origin HEAD:master
+          done
         shell: bash

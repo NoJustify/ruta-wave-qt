@@ -44,7 +44,8 @@ Arch Linux, Qt 6.12, вікно 1280×800, той самий трек, чист�
 Файли лежать на [сторінці релізів](https://github.com/NoJustify/ruta-wave-qt/releases).
 
 - **Windows 10/11 (64 біти):** інсталятор або ZIP. Файли не підписані, тому SmartScreen може показати попередження.
-- **Arch Linux:** `sudo pacman -U rutawave-qt-*.pkg.tar.zst`
+- **Arch Linux:** з AUR, `paru -S rutawave-qt-bin` (готовий пакет) або `paru -S rutawave-qt` (збирається на вашому
+  комп’ютері); чи файлом: `sudo pacman -U rutawave-qt-*.pkg.tar.zst`
 - **Debian 13 і новіші:** `sudo apt install ./rutawave-qt_*.deb`
 - **Fedora 43:** `sudo dnf install ./rutawave-qt-*.rpm`
 - **Інші дистрибутиви:** збірка з коду. Пакети користуються системним Qt, який має бути 6.8 або новішим;
