@@ -40,6 +40,13 @@ with YouTube Music costs less than RutaWave does: about 460 MB on the same machi
 You also get media keys (MPRIS, Windows media controls), a tray icon, a mini player, lyrics with karaoke,
 and an English and Ukrainian interface. Ads for free accounts stay as they are.
 
+## Plasma widget
+
+On KDE Plasma the panel shows the current song. A click opens the controls, like and dislike, and the queue; a middle
+click pauses. The Linux packages include it: right-click the panel, choose "Add Widgets" and find RutaWave.
+
+![The widget in the dark and light Breeze themes](docs/widget.webp)
+
 ## Install
 
 Files are on the [releases page](https://github.com/NoJustify/ruta-wave-qt/releases).
