@@ -60,6 +60,26 @@ private slots:
         QVERIFY(cookies[1].isSessionCookie() && cookies[1].isHttpOnly());
         QCOMPARE(cookies[1].sameSitePolicy(), QNetworkCookie::SameSite::Lax);
     }
+    void visitIsSeenInTheNetworkLog()
+    {
+        const auto json = [](QByteArray text) { return text.replace('\'', '"') + '\n'; };
+        const auto page = [&json](const QByteArray &id, const QByteArray &url) {
+            return json("{'params':{'method':'GET','request_type':'main frame','url':'" + url + "'},'source':{'id':" + id + ",'type':1}},");
+        };
+        const auto answer = [&json](const QByteArray &id, const QByteArray &status) {
+            return json("{'params':{'headers':['HTTP/1.1 " + status + "','server: ESF']},'source':{'id':" + id + ",'type':1}},");
+        };
+        const char *music = "https://music.youtube.com/", *google = "https://accounts.google.com/ServiceLogin?continue=https://music.youtube.com/";
+        VisitLog log;
+        QVERIFY(!log.feed(page("5", google) + answer("5", "200"))); // Google's page names the address too
+        const QByteArray preconnect = page("6", music).replace("main frame", "preconnect");
+        QVERIFY(!log.feed(preconnect + answer("6", "200")));
+        QVERIFY(!log.feed(page("7", music) + answer("7", "302") + page("7", google) + answer("7", "200"))); // sent back to sign in
+        QVERIFY(!log.feed(page("8", music) + answer("80", "200")));
+        const QByteArray last = page("9", "https://music.youtube.com/?cbrd=1") + answer("9", "200");
+        QVERIFY(!log.feed(last.left(last.size() - 20))); // the line is not complete yet
+        QVERIFY(log.feed(last.right(20)));
+    }
     void signInWindowStaysOpen()
     {
         const QByteArray google = "\x01https://accounts.google.com/v3/signin/identifier?continue=https://music.youtube.com/&service=youtube";

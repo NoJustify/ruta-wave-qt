@@ -43,7 +43,7 @@ BrowserSignIn::BrowserSignIn(QObject *parent)
     , m_dir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/sign-in"))
 {
     removeProfile(); // left behind if the app was killed during a sign-in
-    m_watch.setInterval(1000);
+    m_watch.setInterval(200);
     connect(&m_watch, &QTimer::timeout, this, &BrowserSignIn::closeWhenSignedIn);
 #ifndef Q_OS_UNIX
     m_poll.setInterval(100);
@@ -129,10 +129,15 @@ bool BrowserSignIn::start(const QUrl &url)
     QDir().mkpath(m_dir);
     QFile::setPermissions(m_dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 
-    // A small window without tabs, and nothing attached to it.
-    QProcess *browser = run({QStringLiteral("--window-size=520,720"), QStringLiteral("--app=") + url.toString(QUrl::FullyEncoded)});
+    m_visits = {};
+    m_logRead = 0;
+    // A small window without tabs, and nothing attached to it. The log holds addresses, but no cookies or passwords,
+    // and goes away with the profile.
+    QProcess *browser = run({QStringLiteral("--window-size=520,720"), QStringLiteral("--log-net-log=") + QDir::toNativeSeparators(m_dir + QStringLiteral("/network.json")),
+        QStringLiteral("--app=") + url.toString(QUrl::FullyEncoded)});
     connect(browser, &QProcess::finished, this, [this, browser] {
         browser->deleteLater();
+        emit collecting(); // also when the user closed the window
         collect();
     });
     connect(browser, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
@@ -143,18 +148,59 @@ bool BrowserSignIn::start(const QUrl &url)
     return true;
 }
 
-// Google sends the user on to YouTube Music only after the sign-in, and the browser notes the visit in its history
-// within seconds. Where the file cannot be read (Windows may lock it), the user closes the window by hand.
+// Google sends the user on to YouTube Music only after the sign-in. The network log tells it at once. The history,
+// which the browser writes every ten seconds, is for a browser that keeps no log. Where neither can be read
+// (Windows may lock them), the user closes the window by hand.
 void BrowserSignIn::closeWhenSignedIn()
 {
-    QFile history(m_dir + QStringLiteral("/Default/History"));
-    if (!history.open(QIODevice::ReadOnly) || !hasReachedMusic(history.readAll()))
+    bool reached = false;
+    QFile log(m_dir + QStringLiteral("/network.json"));
+    if (log.open(QIODevice::ReadOnly) && log.seek(m_logRead)) {
+        const QByteArray added = log.readAll();
+        m_logRead += added.size();
+        reached = m_visits.feed(added);
+    }
+    if (!reached) {
+        QFile history(m_dir + QStringLiteral("/Default/History"));
+        reached = history.open(QIODevice::ReadOnly) && hasReachedMusic(history.readAll());
+    }
+    if (!reached)
         return;
     m_watch.stop();
+    emit collecting();
     if (QProcess *browser = m_browser) {
         browser->terminate(); // an orderly exit, which saves the cookies
         QTimer::singleShot(5000, browser, &QProcess::kill); // for a browser that does not listen
     }
+}
+
+// One event is one line. The page may be asked for more than once, and its cookies come with the answer.
+bool VisitLog::feed(const QByteArray &data)
+{
+    m_rest += data;
+    qsizetype from = 0;
+    bool answered = false;
+    for (qsizetype end = m_rest.indexOf('\n'); end >= 0 && !answered; end = m_rest.indexOf('\n', from)) {
+        const QByteArrayView line = QByteArrayView(m_rest).sliced(from, end - from);
+        from = end + 1;
+        static const QByteArray sourceKey = "\"source\":{\"id\":";
+        const qsizetype at = line.lastIndexOf(sourceKey);
+        if (at < 0)
+            continue;
+        const QByteArrayView source = line.sliced(at + sourceKey.size());
+        const QByteArrayView id = source.first(qMax<qsizetype>(0, source.indexOf(',')));
+        if (line.contains("\"request_type\":\"main frame\"")) {
+            static const QByteArray address = "\"url\":\"https://music.youtube.com/";
+            if (line.contains(address + '"') || line.contains(address + '?'))
+                m_request = id.toByteArray();
+            else if (id == m_request)
+                m_request.clear(); // sent on to another page
+        } else if (!m_request.isEmpty() && id == m_request && line.contains("\"headers\":[\"HTTP/1.1 200")) {
+            answered = true;
+        }
+    }
+    m_rest.remove(0, from);
+    return answered;
 }
 
 // Google's own pages carry the address too, as "continue=https://music.youtube.com/"; that is not a visit.

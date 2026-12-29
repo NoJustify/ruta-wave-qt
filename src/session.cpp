@@ -73,6 +73,7 @@ Session::Session(QObject *parent)
     m_profile->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
 
     m_browser = new BrowserSignIn(this);
+    connect(m_browser, &BrowserSignIn::collecting, this, &Session::signInCollecting);
     connect(m_browser, &BrowserSignIn::finished, this, &Session::adopt);
 
     m_settle.setSingleShot(true);

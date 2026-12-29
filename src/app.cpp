@@ -80,6 +80,7 @@ App::App(Settings *settings, Session *session, InnerTube *api, Player *player, Q
         else
             m_session->openWebPrompt(url);
     });
+    connect(session, &Session::signInCollecting, this, &App::signInCollecting);
     connect(session, &Session::signInFinished, this, [this](bool signedIn) {
         emit signInEnded();
         emit showWindow();

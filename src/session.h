@@ -42,6 +42,7 @@ signals:
     void identityChanged(); // guest <-> account, or another channel
     void expired();
     void promptFinished();
+    void signInCollecting();
     void signInFinished(bool signedIn);
 
 private:

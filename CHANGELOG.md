@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The browser window closes right after the sign-in; it used to stay on YouTube Music for up to ten seconds. The app
+  shows that it is loading meanwhile.
+
 ## 0.0.4
 
 - Plasma widget with the current song, controls, ratings and the queue.

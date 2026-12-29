@@ -52,6 +52,7 @@ ApplicationWindow {
         function onToast(text) { toast.show(text) }
         function onSignInPrompt(reason) { prompt.title = reason; prompt.open() }
         function onSignInStarted() { waiting.open() }
+        function onSignInCollecting() { waiting.collecting = true }
         function onSignInEnded() { waiting.done = true; waiting.close() }
         function onPlaylistDeleted(id) { Nav.drop(id) }
     }
@@ -160,11 +161,13 @@ ApplicationWindow {
     Sheet {
         id: waiting
         property bool done: false
-        title: App.t("Signing in…")
+        property bool collecting: false // Google is done, the session is being taken over
+        title: collecting ? App.t("Loading your account…") : App.t("Signing in…")
         closePolicy: Popup.CloseOnEscape // a stray click must not cancel
-        onAboutToShow: done = false
+        onAboutToShow: { done = false; collecting = false }
         onClosed: if (!done) App.cancelSignIn()
-        Caption { text: App.t("Sign in to Google in the small window. It then closes by itself; if it stays open once YouTube Music appears, close it."); width: parent.width; wrapMode: Text.Wrap; color: Theme.textSecondary }
+        Spinner { anchors.horizontalCenter: parent.horizontalCenter }
+        Caption { visible: !waiting.collecting; text: App.t("Sign in to Google in the small window. It then closes by itself; if it stays open once YouTube Music appears, close it."); width: parent.width; wrapMode: Text.Wrap; color: Theme.textSecondary }
         PillButton { text: App.t("Cancel"); anchors.right: parent.right; onClicked: waiting.close() }
     }
 

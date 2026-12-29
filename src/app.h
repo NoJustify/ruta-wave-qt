@@ -91,6 +91,7 @@ signals:
     void toast(const QString &text);
     void signInPrompt(const QString &reason);
     void signInStarted();
+    void signInCollecting(); // the browser window is done with
     void signInEnded();
     void navigate(const QVariantMap &route);
     void showWindow();
