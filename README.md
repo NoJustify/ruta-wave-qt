@@ -4,6 +4,7 @@
 
 [![Build](https://github.com/NoJustify/ruta-wave-qt/actions/workflows/build.yml/badge.svg)](https://github.com/NoJustify/ruta-wave-qt/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/NoJustify/ruta-wave-qt)](https://github.com/NoJustify/ruta-wave-qt/releases)
+[![AUR](https://img.shields.io/aur/version/rutawave-qt-bin?label=AUR)](https://aur.archlinux.org/packages/rutawave-qt-bin)
 
 A YouTube Music client for Linux and Windows with a native Qt 6 interface. It is a port of
 [RutaWave for macOS](https://github.com/AratKruglik/ruta-wave) by Oleksii Kruhlyk (MIT).
@@ -52,7 +53,7 @@ click pauses. The Linux packages include it: right-click the panel, choose "Add 
 Files are on the [releases page](https://github.com/NoJustify/ruta-wave-qt/releases).
 
 - **Windows 10/11 (64-bit):** the installer or the ZIP. They are not signed, so SmartScreen may warn you.
-- **Arch Linux:** from the AUR, `paru -S rutawave-qt-bin` (prebuilt) or `paru -S rutawave-qt` (built on your computer);
+- **Arch Linux:** from the [AUR](https://aur.archlinux.org/packages/rutawave-qt-bin), `paru -S rutawave-qt-bin` (prebuilt) or `paru -S rutawave-qt` (built on your computer);
   or the file: `sudo pacman -U rutawave-qt-*.pkg.tar.zst`
 - **Debian 13 and newer:** `sudo apt install ./rutawave-qt_*.deb`
 - **Fedora 43:** `sudo dnf install ./rutawave-qt-*.rpm`

@@ -4,6 +4,7 @@
 
 [![Build](https://github.com/NoJustify/ruta-wave-qt/actions/workflows/build.yml/badge.svg)](https://github.com/NoJustify/ruta-wave-qt/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/NoJustify/ruta-wave-qt)](https://github.com/NoJustify/ruta-wave-qt/releases)
+[![AUR](https://img.shields.io/aur/version/rutawave-qt-bin?label=AUR)](https://aur.archlinux.org/packages/rutawave-qt-bin)
 
 Клієнт YouTube Music для Linux і Windows з нативним інтерфейсом на Qt 6. Це порт застосунку
 [RutaWave для macOS](https://github.com/AratKruglik/ruta-wave) (автор Oleksii Kruhlyk, ліцензія MIT).
@@ -52,7 +53,7 @@ Arch Linux, Qt 6.12, вікно 1280×800, той самий трек, чист�
 Файли лежать на [сторінці релізів](https://github.com/NoJustify/ruta-wave-qt/releases).
 
 - **Windows 10/11 (64 біти):** інсталятор або ZIP. Файли не підписані, тому SmartScreen може показати попередження.
-- **Arch Linux:** з AUR, `paru -S rutawave-qt-bin` (готовий пакет) або `paru -S rutawave-qt` (збирається на вашому
+- **Arch Linux:** з [AUR](https://aur.archlinux.org/packages/rutawave-qt-bin), `paru -S rutawave-qt-bin` (готовий пакет) або `paru -S rutawave-qt` (збирається на вашому
   комп’ютері); чи файлом: `sudo pacman -U rutawave-qt-*.pkg.tar.zst`
 - **Debian 13 і новіші:** `sudo apt install ./rutawave-qt_*.deb`
 - **Fedora 43:** `sudo dnf install ./rutawave-qt-*.rpm`
