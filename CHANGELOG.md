@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.4
+
+- Plasma widget with the current song, controls, ratings and the queue.
+- Fixed: Play did nothing after a pause.
+- Fixed: a like or dislike was not shown when the song was chosen again. Both are now shown in the lists too, and the
+  thumbs are outlined until the song is rated.
+- A click anywhere on the player bar opens the song, a click on the cover pauses it, and the side panel opens over the
+  open player.
+- Faster wheel scrolling, and volume steps in proportion to the wheel.
+- The tray icon can follow the system theme, or be chosen in Settings.
+- The app restarts itself after a change of language or tray icon, also when the desktop runs it as a service.
+
 ## 0.0.3
 
 Fixed:
