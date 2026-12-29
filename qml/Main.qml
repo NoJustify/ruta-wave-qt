@@ -15,6 +15,10 @@ ApplicationWindow {
     // Space belongs to the button that the keyboard focus is on.
     readonly property bool onButton: activeFocusItem instanceof AbstractButton && activeFocusItem.visualFocus
     readonly property bool sidebarSlim: Settings.sidebarCollapsed || width < 1100
+    // With the player page over the sidebar, or too little room for a wide one, the button slides it out on top.
+    readonly property bool sidebarOverlaid: Nav.playerOpen || width < 1100
+    property bool drawerOpen: false
+    onSidebarOverlaidChanged: drawerOpen = false
 
     WindowState { window: window }
 
@@ -53,6 +57,8 @@ ApplicationWindow {
     }
     Connections {
         target: Nav
+        function onCurrentChanged() { window.drawerOpen = false }
+        function onScrollToTop() { window.drawerOpen = false }
         function onAddRequested(ids) { adder.videoIds = ids; adder.open() }
         function onCreateRequested(ids) { creator.videoIds = ids; creator.open() }
     }
@@ -66,7 +72,10 @@ ApplicationWindow {
         id: topBar
         width: parent.width
         z: 3
-        onSidebarToggled: Settings.sidebarCollapsed = !Settings.sidebarCollapsed
+        onSidebarToggled: {
+            if (window.sidebarOverlaid) window.drawerOpen = !window.drawerOpen;
+            else Settings.sidebarCollapsed = !Settings.sidebarCollapsed;
+        }
         onSettingsRequested: settings.open()
     }
     Sidebar { id: sidebar; slim: window.sidebarSlim; anchors { top: topBar.bottom; bottom: bar.top; bottomMargin: 8 } }
@@ -103,7 +112,40 @@ ApplicationWindow {
         enabled: Nav.playerOpen
         Behavior on opacity { NumberAnimation { duration: 160 } }
     }
-    PlayerBar { id: bar; anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 8 } onMiniRequested: window.showMini() }
+    Item {
+        id: drawerLayer
+        z: 4
+        anchors.fill: parent
+        // Slides like the sidebar beside the pages does.
+        property real shown: window.drawerOpen ? 1 : 0
+        Behavior on shown { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        visible: shown > 0
+        enabled: window.drawerOpen
+        Loader {
+            anchors.fill: parent
+            active: drawerLayer.visible
+            sourceComponent: Item {
+                // A click beside the panel puts it away.
+                Rectangle {
+                    anchors.fill: parent
+                    color: "#66000000"
+                    opacity: drawerLayer.shown
+                    MouseArea { anchors.fill: parent; hoverEnabled: true; onClicked: window.drawerOpen = false; onWheel: wheel => wheel.accepted = true }
+                }
+                Rectangle {
+                    x: (drawerLayer.shown - 1) * width
+                    y: 8; width: drawer.width; height: bar.y - 16
+                    topRightRadius: 20; bottomRightRadius: 20
+                    color: Theme.base
+                    MouseArea { anchors.fill: parent }
+                    // Where the top bar has it, so the same spot closes the panel.
+                    IconButton { x: 18; anchors.verticalCenter: parent.top; anchors.verticalCenterOffset: topBar.height / 2 - parent.y; glyph: "sidebar"; tip: App.t("Toggle sidebar"); onClicked: window.drawerOpen = false }
+                    Sidebar { id: drawer; anchors { top: parent.top; topMargin: topBar.height - parent.y; bottom: parent.bottom; bottomMargin: 8 } }
+                }
+            }
+        }
+    }
+    PlayerBar { id: bar; z: 5; anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 8 } onMiniRequested: window.showMini() }
     Toast { id: toast; z: 10; anchors { horizontalCenter: parent.horizontalCenter; bottom: bar.top; bottomMargin: 20 } }
 
     function showMini() { mini.active = true; mini.item.show(); window.hide() }
@@ -138,7 +180,7 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+F", "Ctrl+K"]; onActivated: topBar.search.forceActiveFocus() }
     Shortcut { sequences: ["Alt+Left", "Back"]; onActivated: Nav.back() }
     Shortcut { sequences: ["Alt+Right", "Forward"]; onActivated: Nav.forward() }
-    Shortcut { sequence: "Escape"; enabled: Nav.playerOpen && !window.typing; onActivated: Nav.playerOpen = false }
+    Shortcut { sequence: "Escape"; enabled: (Nav.playerOpen || window.drawerOpen) && !window.typing; onActivated: window.drawerOpen ? window.drawerOpen = false : Nav.playerOpen = false }
     Shortcut { sequence: "Ctrl+P"; onActivated: Nav.playerOpen = !Nav.playerOpen }
     Shortcut { sequence: "Ctrl+M"; onActivated: window.showMini() }
     Shortcut { sequence: "Ctrl+,"; onActivated: settings.open() }

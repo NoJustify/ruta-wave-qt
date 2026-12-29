@@ -17,7 +17,6 @@
 #include <QJsonDocument>
 #include <QLocale>
 #include <QNetworkReply>
-#include <QProcess>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
@@ -69,7 +68,6 @@ App::App(Settings *settings, Session *session, InnerTube *api, Player *player, Q
     });
     connect(session, &Session::expired, this, [this] { emit toast(t(QStringLiteral("Your session expired. Sign in again."))); });
     connect(player, &Player::songChanged, this, &App::updateTheme);
-    connect(player, &Player::rated, this, &App::ratingChanged);
     connect(player, &Player::notice, this, [this](const QString &key) {
         if (key == QLatin1String("Sign in to like songs"))
             emit signInPrompt(t(key));
@@ -139,9 +137,7 @@ bool App::hasTray() const { return QSystemTrayIcon::isSystemTrayAvailable(); }
 void App::restart()
 {
     m_player->savePosition();
-    // The new process waits for this one to release the profile; see main.cpp.
-    QProcess::startDetached(QCoreApplication::applicationFilePath(), {QStringLiteral("--wait-for-previous")});
-    QCoreApplication::quit();
+    QCoreApplication::exit(RestartCode); // main() starts the program again once everything is closed
 }
 
 // MARK: Links and routes
@@ -363,7 +359,7 @@ void App::rate(const QString &videoId, const QString &status)
     if (!requireAccount(QStringLiteral("Sign in to like songs")))
         return;
     write(ratingEndpoint(status), {{QStringLiteral("target"), QJsonObject{{QStringLiteral("videoId"), videoId}}}}, {}, QStringLiteral("Couldn't update the rating"),
-          [=, this](const QVariantMap &) { emit ratingChanged(videoId, status); });
+          [=, this](const QVariantMap &) { m_player->setRating(videoId, status); });
 }
 
 void App::setSaved(const QString &playlistId, bool saved)

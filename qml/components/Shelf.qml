@@ -69,6 +69,7 @@ Column {
             WheelHandler {
                 orientation: Qt.Horizontal
                 target: null
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 onWheel: event => {
                     const delta = event.pixelDelta.x || event.angleDelta.x;
                     if (delta) view.contentX = Math.max(0, Math.min(view.contentWidth - view.width, view.contentX - delta));

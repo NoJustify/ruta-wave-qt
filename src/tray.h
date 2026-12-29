@@ -24,6 +24,7 @@ private:
     Player *m_player;
     QMenu m_menu;
     QSystemTrayIcon m_icon;
+    QString m_choice; // the icon setting m_icon shows
     QAction *m_track;
     QAction *m_play;
 };

@@ -7,6 +7,7 @@
 
 A YouTube Music client for Linux and Windows with a native Qt 6 interface. It is a port of
 [RutaWave for macOS](https://github.com/AratKruglik/ruta-wave) by Oleksii Kruhlyk (MIT).
+The Qt version is by Bohdan Shtoiko.
 Unofficial, and not affiliated with Google or YouTube.
 
 ![The RutaWave home page](docs/screenshot.webp)
@@ -115,6 +116,7 @@ cd build && cpack
 | `src/session`, `src/browsersignin` | web profile and session cookies; signing in through the browser |
 | `src/player`, `js/` | control of the site's player in a hidden page |
 | `src/mediacontrols_*`, `src/tray` | MPRIS, Windows media controls, tray |
+| `plasmoid/` | KDE Plasma widget: controls, ratings and the queue (add it with "Add Widgets") |
 | `src/app`, `src/settings` | account, playlists, links; settings |
 | `qml/` | interface |
 | `tests/` | parser tests on saved and damaged answers; player state, links, settings |

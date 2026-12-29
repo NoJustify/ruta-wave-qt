@@ -9,6 +9,8 @@ Sheet {
     readonly property var shown: App.playlists.filter(p => p.browseId !== "VLLM" && p.title.toLowerCase().includes(filter.text.trim().toLowerCase()))
     Field { id: filter; width: parent.width; glyph: "search"; placeholderText: App.t("Search playlists") }
     ListView {
+        id: choices
+        WheelScroll { view: choices }
         width: parent.width
         height: 300
         clip: true

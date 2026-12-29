@@ -15,7 +15,18 @@ Rectangle {
             anchors.centerIn: parent
             spacing: 22
             width: Math.min(parent.width, parent.height - 90, 620)
-            Artwork { width: parent.width; height: width; radius: 3; url: Player.artwork }
+            Artwork { width: parent.width; height: width; radius: 3; url: Player.artwork
+                MouseArea { id: coverArea; anchors.fill: parent; enabled: Player.hasSong; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Player.togglePlay() }
+                // Says what a click will do.
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 88; height: 88; radius: 44; color: "#99000000"
+                    visible: opacity > 0
+                    opacity: coverArea.containsMouse ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 120 } }
+                    Icon { anchors.centerIn: parent; size: 44; name: Player.paused ? "play" : "pause"; color: "#ffffff" }
+                }
+            }
             SongTitle { width: parent.width; titleSize: 24; centered: true }
         }
     }

@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Id": "io.github.nojustify.rutawave",
+        "Name": "RutaWave",
+        "Description": "RutaWave player with the queue and ratings",
+        "Description[uk]": "Програвач RutaWave з чергою та оцінками",
+        "Icon": "rutawave",
+        "Category": "Multimedia",
+        "Authors": [{ "Name": "Bohdan Shtoiko" }],
+        "License": "MIT",
+        "Website": "https://github.com/NoJustify/ruta-wave-qt"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

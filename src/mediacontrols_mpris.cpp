@@ -6,6 +6,9 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 namespace {
 const QString kPath = QStringLiteral("/org/mpris/MediaPlayer2");
@@ -170,6 +173,105 @@ private:
     QString m_lastStatus;
 };
 
+// What MPRIS has no words for, for the Plasma widget: the queue and the rating of the current song.
+class WidgetInterface : public QDBusAbstractAdaptor {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "io.github.nojustify.rutawave.Widget")
+    Q_PROPERTY(QString Song READ song)
+    Q_PROPERTY(QString Queue READ queue)
+    Q_PROPERTY(int QueueIndex READ queueIndex)
+    Q_PROPERTY(QString Ratings READ ratings)
+    Q_PROPERTY(QString Like READ like)
+    Q_PROPERTY(bool CanRate READ canRate)
+public:
+    WidgetInterface(Player *player, QObject *parent)
+        : QDBusAbstractAdaptor(parent)
+        , m_player(player)
+    {
+        connect(player, &Player::queueChanged, this, [this] { publish({"Queue", "QueueIndex", "Ratings"}); });
+        connect(player, &Player::ratingsChanged, this, [this] { publish({"Ratings"}); });
+        connect(player, &Player::likeChanged, this, [this] { publish({"Like"}); });
+        connect(player, &Player::songChanged, this, [this] {
+            m_lastCanRate = canRate();
+            publish({"Song", "Like", "CanRate"});
+        });
+        connect(player, &Player::stateChanged, this, [this] {
+            if (const bool now = canRate(); now != m_lastCanRate) {
+                m_lastCanRate = now;
+                publish({"CanRate"});
+            }
+        });
+    }
+
+    // JSON: Plasma's QML does not unpack nested D-Bus maps, MPRIS Metadata among them.
+    QString song() const
+    {
+        if (!m_player->hasSong())
+            return QStringLiteral("{}");
+        const QJsonObject song{{QStringLiteral("title"), m_player->title()}, {QStringLiteral("artist"), m_player->artist()},
+                               {QStringLiteral("artwork"), m_player->artwork()}, {QStringLiteral("length"), m_player->duration()}};
+        return QString::fromUtf8(QJsonDocument(song).toJson(QJsonDocument::Compact));
+    }
+    QString queue() const
+    {
+        QJsonArray rows;
+        for (const QVariant &entry : m_player->queue()) {
+            const QVariantMap song = entry.toMap();
+            QJsonObject row;
+            for (const char *key : {"videoId", "title", "artist", "artwork", "length"})
+                row.insert(QString::fromLatin1(key), song.value(QString::fromLatin1(key)).toString());
+            rows.append(row);
+        }
+        return QString::fromUtf8(QJsonDocument(rows).toJson(QJsonDocument::Compact));
+    }
+    int queueIndex() const { return m_player->queueIndex(); }
+    // { videoId: LIKE or DISLIKE } for the songs of the queue. Apart from it, so that a like does not rebuild the list.
+    QString ratings() const
+    {
+        QJsonObject out;
+        for (const QVariant &entry : m_player->queue()) {
+            const QString id = entry.toMap().value(QStringLiteral("videoId")).toString();
+            if (const QString rating = m_player->ratingOf(id); rating == QLatin1String("LIKE") || rating == QLatin1String("DISLIKE"))
+                out.insert(id, rating);
+        }
+        return QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact));
+    }
+    QString like() const { return m_player->like(); }
+    bool canRate() const { return m_player->canRate(); }
+
+public slots:
+    // The id guards against a queue that changed since the widget read it.
+    void Jump(int index, const QString &videoId)
+    {
+        if (index >= 0 && index < m_player->queue().size() && m_player->queue().at(index).toMap().value(QStringLiteral("videoId")).toString() == videoId)
+            m_player->jump(index);
+    }
+    void SeekTo(double seconds)
+    {
+        if (seconds >= 0 && seconds <= m_player->duration())
+            m_player->seek(seconds);
+    }
+    void Rate(const QString &status)
+    {
+        if (status == QLatin1String("LIKE") || status == QLatin1String("DISLIKE") || status == QLatin1String("INDIFFERENT"))
+            m_player->rate(status);
+    }
+
+private:
+    void publish(std::initializer_list<const char *> names)
+    {
+        QVariantMap changed;
+        for (const char *name : names)
+            changed.insert(QString::fromLatin1(name), property(name));
+        QDBusMessage message = QDBusMessage::createSignal(kPath, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"));
+        message << QStringLiteral("io.github.nojustify.rutawave.Widget") << changed << QStringList();
+        QDBusConnection::sessionBus().send(message);
+    }
+
+    Player *m_player;
+    bool m_lastCanRate = false;
+};
+
 class MprisControls : public MediaControls {
     Q_OBJECT
 public:
@@ -178,6 +280,7 @@ public:
     {
         new MprisRoot(this);
         new MprisPlayer(player, this);
+        new WidgetInterface(player, this);
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (!bus.registerObject(kPath, this) || !bus.registerService(QStringLiteral("org.mpris.MediaPlayer2.rutawave")))
             qWarning("MPRIS is not available, media keys will not work");

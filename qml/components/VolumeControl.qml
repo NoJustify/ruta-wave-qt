@@ -13,5 +13,5 @@ Row {
         Accessible.role: Accessible.Slider
         Accessible.name: App.t("Volume")
     }
-    WheelHandler { target: null; onWheel: event => Player.setVolume(Math.max(0, Math.min(1, Player.volume + (event.angleDelta.y > 0 ? 0.05 : -0.05)))) }
+    WheelHandler { target: null; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: event => Player.setVolume(Math.max(0, Math.min(1, Player.volume + event.angleDelta.y / 120 * 0.05))) }
 }

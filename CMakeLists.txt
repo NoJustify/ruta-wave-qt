@@ -32,8 +32,13 @@ foreach(file IN LISTS QML_FILES)
   set_source_files_properties(${file} PROPERTIES QT_RESOURCE_ALIAS ${name})
 endforeach()
 qt_add_qml_module(rutawave URI RutaWave VERSION 1.0 QML_FILES ${QML_FILES})
+# Qt looks for QML imports in the whole source folder, the Plasma widget included. The list is only for
+# linking static plugins, which a system Qt does not have; Windows keeps it for deployment.
+if(UNIX)
+  set_property(TARGET rutawave PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+endif()
 qt_add_resources(rutawave app_resources PREFIX / FILES
-  js/bridge.js js/setup.js i18n/uk.json assets/rutawave.svg)
+  js/bridge.js js/setup.js i18n/uk.json assets/rutawave.svg assets/rutawave-symbolic.svg)
 
 target_include_directories(rutawave PRIVATE src)
 target_compile_definitions(rutawave PRIVATE RUTAWAVE_VERSION="${PROJECT_VERSION}")
@@ -74,6 +79,9 @@ if(BUILD_TESTING)
   if(WIN32)
     target_link_libraries(tst_app PRIVATE Qt6::WebSockets)
   endif()
+  if(UNIX)
+    set_property(TARGET tst_app PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+  endif()
   add_test(NAME app COMMAND tst_app)
   # The build container has no user namespaces for the engine's sandbox; the test opens no real page.
   set_tests_properties(app PROPERTIES TIMEOUT 120
@@ -94,7 +102,10 @@ else()
   install(FILES packaging/rutawave.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
   install(FILES packaging/rutawave.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo RENAME io.github.nojustify.rutawave.metainfo.xml)
   install(FILES assets/rutawave.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+  install(FILES assets/rutawave-symbolic.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/status)
   install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/rutawave-qt)
+  # The Plasma widget; other desktops ignore it.
+  install(DIRECTORY plasmoid/ DESTINATION ${CMAKE_INSTALL_DATADIR}/plasma/plasmoids/io.github.nojustify.rutawave)
 endif()
 
 set(CPACK_PACKAGE_NAME RutaWave)
@@ -132,6 +143,8 @@ else()
   set(CPACK_RPM_PACKAGE_GROUP "Applications/Multimedia")
   set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtdeclarative, qt6-qtsvg, qt6-qtwayland")
   set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION /usr/share/applications /usr/share/metainfo /usr/share/icons
-    /usr/share/icons/hicolor /usr/share/icons/hicolor/scalable /usr/share/icons/hicolor/scalable/apps /usr/share/licenses)
+    /usr/share/icons/hicolor /usr/share/icons/hicolor/scalable /usr/share/icons/hicolor/scalable/apps
+    /usr/share/icons/hicolor/scalable/status /usr/share/licenses
+    /usr/share/plasma /usr/share/plasma/plasmoids)
 endif()
 include(CPack)

@@ -56,6 +56,7 @@ public:
     Q_INVOKABLE QVariantMap route(const QString &browseId, const QString &params = {}) const;
     Q_INVOKABLE void openLink(const QString &url);
     Q_INVOKABLE void copyLink(const QVariantMap &item);
+    static constexpr int RestartCode = 75; // exec() ends with this when restart() asked for it
     Q_INVOKABLE void restart();
     Q_INVOKABLE bool hasTray() const; // the desktop shows tray icons now
 
@@ -97,7 +98,6 @@ signals:
     void playlistEditFailed(const QString &playlistId);
     void playlistDeleted(const QString &playlistId);
     void historyEdited();
-    void ratingChanged(const QString &videoId, const QString &status);
     void saveDone(const QString &playlistId, bool saved);
     void saveFailed(const QString &playlistId, bool wanted);
     void subscribeDone(const QString &channelId);

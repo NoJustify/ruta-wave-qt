@@ -32,6 +32,8 @@ Item {
         Item { width: 1; height: 4 }
     }
     ListView {
+        id: lists
+        WheelScroll { view: lists }
         anchors { top: sections.bottom; bottom: parent.bottom; left: parent.left; right: parent.right; leftMargin: 12; rightMargin: 4 }
         clip: true
         boundsBehavior: Flickable.StopAtBounds

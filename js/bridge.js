@@ -276,17 +276,27 @@
       watchLike();
       schedulePostQueue();
     });
-    v.addEventListener('loadedmetadata', () => {
+    // The player may hold two video elements and move to the other one with a later track, so the events are taken
+    // from whichever is in use: the one that last began to play.
+    let current = v;
+    const on = (name, handle) =>
+      document.addEventListener(name, (event) => {
+        const element = event.target;
+        if (element?.tagName !== 'VIDEO' || !p.contains(element)) return;
+        if (name === 'play' || !element.paused || !current.isConnected) current = element;
+        if (element === current) handle(element);
+      }, true);
+    on('loadedmetadata', () => {
       postSong();
       watchLike();
     });
-    v.addEventListener('play', () => post({ type: 'playback', paused: false, time: v.currentTime }));
-    v.addEventListener('pause', () => post({ type: 'playback', paused: true, time: v.currentTime }));
-    v.addEventListener('timeupdate', () => post({ type: 'time', time: v.currentTime }));
-    v.addEventListener('seeked', () => post({ type: 'playback', paused: v.paused, time: v.currentTime }));
-    v.addEventListener('volumechange', postVolume);
-    v.addEventListener('waiting', () => post({ type: 'buffering', buffering: true }));
-    for (const name of ['playing', 'pause', 'seeked']) v.addEventListener(name, () => post({ type: 'buffering', buffering: false }));
+    on('play', (e) => post({ type: 'playback', paused: false, time: e.currentTime }));
+    on('pause', (e) => post({ type: 'playback', paused: true, time: e.currentTime }));
+    on('timeupdate', (e) => post({ type: 'time', time: e.currentTime }));
+    on('seeked', (e) => post({ type: 'playback', paused: e.paused, time: e.currentTime }));
+    on('volumechange', postVolume);
+    on('waiting', () => post({ type: 'buffering', buffering: true }));
+    for (const name of ['playing', 'pause', 'seeked']) on(name, () => post({ type: 'buffering', buffering: false }));
     new MutationObserver(watchAd).observe(p, { attributes: true, attributeFilter: ['class'] });
     post({ type: 'ready' });
     watchAd();

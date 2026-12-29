@@ -7,13 +7,13 @@ Sheet {
     width: 560
     title: App.t("Settings…").replace("…", "")
     Tabs {
-        model: [{ key: "general", title: App.t("General") }, { key: "player", title: App.t("Player") }, { key: "keys", title: App.t("Shortcuts") }, { key: "about", title: App.t("About") }]
+        model: [{ key: "general", title: App.t("General") }, { key: "player", title: App.t("Player") }, { key: "keys", title: App.t("Shortcuts") }, { key: "about", title: App.t("About the app") }]
         current: root.tab
         onPicked: key => root.tab = key
     }
     Item {
         width: parent.width
-        height: 400
+        height: 440
         Column {
             visible: root.tab === "general"
             anchors.fill: parent
@@ -40,6 +40,24 @@ Sheet {
             }
             SettingSwitch { text: App.t("Open at login"); checked: App.launchAtLogin; onToggled: { App.launchAtLogin = checked; checked = Qt.binding(() => App.launchAtLogin) } }
             SettingSwitch { key: "showTray"; text: App.t("Show in the system tray") }
+            Row {
+                visible: Settings.showTray
+                spacing: 12
+                Caption { text: App.t("Tray icon"); anchors.verticalCenter: parent.verticalCenter }
+                Tabs {
+                    id: trayIcons
+                    property bool changed: false
+                    model: [{ key: "", title: App.t("Auto") }, { key: "original", title: App.t("Original") }, { key: "light", title: App.t("Light") }, { key: "dark", title: App.t("Dark") }]
+                    current: Settings.trayIcon
+                    onPicked: key => { if (key !== Settings.trayIcon) { Settings.trayIcon = key; changed = true } }
+                }
+            }
+            Row {
+                visible: Settings.showTray && trayIcons.changed && !language.changed // one such button is enough
+                spacing: 10
+                Caption { text: App.t("Restart RutaWave to see the new icon."); color: Theme.textSecondary; anchors.verticalCenter: parent.verticalCenter }
+                PillButton { text: App.t("Restart now"); onClicked: App.restart() }
+            }
             SettingSwitch { key: "closeToTray"; enabled: Settings.showTray; text: App.t("Keep playing in the tray when the window is closed") }
             SettingSwitch { key: "trayClickToggles"; enabled: Settings.showTray; text: App.t("Click the tray icon to play or pause") }
             SettingSwitch { key: "alwaysOnTop"; enabled: App.canStayOnTop; text: App.t("Keep the window on top"); hint: App.canStayOnTop ? "" : App.t("On Wayland use the window menu of your desktop instead.") }
@@ -81,7 +99,7 @@ Sheet {
             spacing: 10
             Image { source: "qrc:/assets/rutawave.svg"; sourceSize: Qt.size(192, 192); width: 96; height: 96; anchors.horizontalCenter: parent.horizontalCenter }
             Caption { text: "RutaWave " + App.version; font.pixelSize: 20; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
-            Caption { width: 440; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; color: Theme.textSecondary; text: App.t("Qt version of RutaWave by Oleksii Kruhlyk. An unofficial app, not affiliated with Google or YouTube.") }
+            Caption { width: 440; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; color: Theme.textSecondary; text: App.t("Qt version by Bohdan Shtoiko, a port of RutaWave by Oleksii Kruhlyk. An unofficial app, not affiliated with Google or YouTube.") }
             Caption { text: "github.com/NoJustify/ruta-wave-qt"; color: Theme.link; anchors.horizontalCenter: parent.horizontalCenter
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Qt.openUrlExternally("https://github.com/NoJustify/ruta-wave-qt") } }
             Caption { text: App.t("The original for macOS:") + " github.com/AratKruglik/ruta-wave"; color: Theme.textSecondary; font.pixelSize: 12; anchors.horizontalCenter: parent.horizontalCenter

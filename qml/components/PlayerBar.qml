@@ -10,6 +10,15 @@ Rectangle {
     readonly property bool wide: width > 900
     property alias menuOpen: menuLoader.active
 
+    // A click anywhere but on the controls opens or closes the player page. First, so they all lie above. A disabled
+    // button lets the click through, which must not count.
+    MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        onClicked: mouse => {
+            if (![progress, controls, likes, tail].some(group => group.contains(mapToItem(group, mouse.x, mouse.y)))) Nav.playerOpen = !Nav.playerOpen;
+        }
+    }
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: root.openMenu() }
     function openMenu() { if (Player.videoId) { menuLoader.active = true; menuLoader.item.popup() } }
     Loader {
@@ -18,6 +27,7 @@ Rectangle {
         sourceComponent: ItemMenu { rating: Player.like; item: ({ kind: "track", videoId: Player.videoId, title: Player.title, artists: Player.details.artists ?? [], album: Player.details.album ?? null }) }
     }
     Bar {
+        id: progress
         z: 2
         anchors { left: parent.left; right: parent.right; leftMargin: 16; rightMargin: 16; top: parent.top; topMargin: -8 }
         enabled: Player.duration > 0 && !Player.ad
@@ -39,8 +49,7 @@ Rectangle {
             width: Math.min(parent.width, 460)
             height: parent.height
             anchors.centerIn: parent
-            Artwork { id: art; width: 42; height: 42; radius: 10; url: Player.artwork; anchors.verticalCenter: parent.verticalCenter
-                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Nav.playerOpen = !Nav.playerOpen } }
+            Artwork { id: art; width: 42; height: 42; radius: 10; url: Player.artwork; anchors.verticalCenter: parent.verticalCenter }
             SongTitle { anchors { left: art.right; leftMargin: 12; right: likes.left; rightMargin: 8; verticalCenter: parent.verticalCenter } }
             Row {
                 id: likes

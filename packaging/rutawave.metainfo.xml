@@ -7,7 +7,7 @@
   <summary>A native YouTube Music client</summary>
   <summary xml:lang="uk">Нативний клієнт YouTube Music</summary>
   <developer id="io.github.nojustify">
-    <name>NoJustify</name>
+    <name>Bohdan Shtoiko</name>
   </developer>
   <description>
     <p>Browse, search and play YouTube Music in a native Qt interface, with media keys, a tray icon, a mini player and lyrics. An unofficial app, not affiliated with Google or YouTube.</p>

@@ -7,6 +7,7 @@
 
 Клієнт YouTube Music для Linux і Windows з нативним інтерфейсом на Qt 6. Це порт застосунку
 [RutaWave для macOS](https://github.com/AratKruglik/ruta-wave) (автор Oleksii Kruhlyk, ліцензія MIT).
+Qt-версію створив Bohdan Shtoiko.
 Застосунок неофіційний і не пов’язаний із Google чи YouTube.
 
 ![Головна сторінка RutaWave](docs/screenshot.webp)
@@ -115,6 +116,7 @@ cd build && cpack
 | `src/session`, `src/browsersignin` | вебпрофіль і куки сесії; вхід через браузер |
 | `src/player`, `js/` | керування плеєром сайту в прихованій сторінці |
 | `src/mediacontrols_*`, `src/tray` | MPRIS, медіакерування Windows, трей |
+| `plasmoid/` | віджет KDE Plasma: керування, оцінки та черга (додається через «Додати віджети») |
 | `src/app`, `src/settings` | акаунт, плейлисти, посилання; налаштування |
 | `qml/` | інтерфейс |
 | `tests/` | тести розбору на збережених і зіпсованих відповідях; стан програвача, посилання, налаштування |

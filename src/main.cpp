@@ -27,10 +27,14 @@
 #include <malloc.h>
 #endif
 #ifdef Q_OS_WIN
+#include <QProcess>
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
-int main(int argc, char *argv[])
+// The whole run of the application. `program` receives the path to start again for a restart.
+static int run(int argc, char *argv[], QString &program)
 {
 #ifdef __GLIBC__
     // A cover is one large block. By default glibc learns to keep such blocks for reuse once the first ones are
@@ -42,9 +46,10 @@ int main(int argc, char *argv[])
     // Qt uses the token up; a second start needs it, to let the running copy come to the front.
     const QByteArray activation = qgetenv("XDG_ACTIVATION_TOKEN");
 
-    // The player page is never shown, and Chromium slows down hidden pages.
+    // The player page is never shown, and Chromium slows down hidden pages. It also pauses a muted one a moment after
+    // every play, so with the sound off the music would not go on.
     QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
-    flags += " --disable-background-timer-throttling --disable-renderer-backgrounding --disable-features=MediaSessionService,HardwareMediaKeyHandling";
+    flags += " --disable-background-timer-throttling --disable-renderer-backgrounding --disable-features=MediaSessionService,HardwareMediaKeyHandling,PauseBackgroundMutedAudio";
     qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags.trimmed());
 
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
@@ -56,6 +61,7 @@ int main(int argc, char *argv[])
     QApplication::setDesktopFileName(QStringLiteral("rutawave"));
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/assets/rutawave.svg")));
     QApplication::setQuitOnLastWindowClosed(false);
+    program = QCoreApplication::applicationFilePath();
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     QCommandLineParser options;
@@ -63,7 +69,6 @@ int main(int argc, char *argv[])
     options.addVersionOption();
     options.addPositionalArgument(QStringLiteral("link"), QStringLiteral("https://music.youtube.com/… or rutawave://…"), QStringLiteral("[link]"));
     options.addOption({QStringLiteral("hidden"), QStringLiteral("Start in the tray.")});
-    options.addOption({QStringLiteral("wait-for-previous"), QStringLiteral("Wait for the running copy to quit first.")});
     options.process(qt);
     const QString link = options.positionalArguments().value(0);
 
@@ -73,7 +78,7 @@ int main(int argc, char *argv[])
     QLockFile lock(dataDir + QStringLiteral("/lock"));
     lock.setStaleLockTime(0);
     const QString serverName = QStringLiteral("rutawave-") + QString::number(qHash(dataDir), 16);
-    if (!lock.tryLock(options.isSet(QStringLiteral("wait-for-previous")) ? 15000 : 100)) {
+    if (!lock.tryLock(100)) {
         QLocalSocket socket;
         socket.connectToServer(serverName);
         if (socket.waitForConnected(2000)) {
@@ -164,4 +169,28 @@ int main(int argc, char *argv[])
     }
 #endif
     return qt.exec();
+}
+
+int main(int argc, char *argv[])
+{
+    const bool hadFlags = qEnvironmentVariableIsSet("QTWEBENGINE_CHROMIUM_FLAGS");
+    const QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+    QString program;
+    const int code = run(argc, argv, program);
+    if (code != App::RestartCode)
+        return code;
+
+    // Everything is closed and the profile is free. run() adds to the flags again.
+    if (hadFlags)
+        qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags);
+    else
+        qunsetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+#ifdef Q_OS_UNIX
+    // In the same process: a desktop that runs the app as a service would end a child together with its parent.
+    const QByteArray path = QFile::encodeName(program);
+    execl(path.constData(), path.constData(), static_cast<char *>(nullptr));
+    return 1;
+#else
+    return QProcess::startDetached(program, {}) ? 0 : 1;
+#endif
 }

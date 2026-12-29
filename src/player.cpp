@@ -26,6 +26,8 @@ constexpr int kLoadTimeout = 20000;
 constexpr int kMaxAttempts = 2;
 constexpr int kStablePlayback = 30000;
 constexpr int kMaxEnqueue = 50;
+constexpr int kLikesPages = 5; // about 500 of the latest likes
+constexpr int kPlayCheck = 5000;
 constexpr int kRepeatSettle = 250;
 constexpr int kRepeatCheck = 1500;
 constexpr int kParkAfter = 10 * 60 * 1000;
@@ -137,6 +139,9 @@ Player::Player(Session *session, InnerTube *api, QObject *parent)
     });
     m_repeatSync.setSingleShot(true);
     connect(&m_repeatSync, &QTimer::timeout, this, &Player::syncRepeat);
+    m_playCheck.setSingleShot(true);
+    m_playCheck.setInterval(kPlayCheck);
+    connect(&m_playCheck, &QTimer::timeout, this, &Player::revive);
     m_idle.setSingleShot(true);
     m_idle.setInterval(kParkAfter);
 #ifndef NDEBUG
@@ -214,6 +219,7 @@ void Player::destroyPage()
 {
     m_watchdog.stop();
     m_skip.stop();
+    m_playCheck.stop();
     if (m_page) {
         m_page->deleteLater();
         m_page = nullptr;
@@ -248,6 +254,10 @@ void Player::reset()
     m_whenUp.clear();
     m_attempts = 0;
     m_like = QStringLiteral("INDIFFERENT");
+    m_ratings.clear();
+    m_ownRatings.clear();
+    ++m_ratingsVersion;
+    m_likesAsked = false;
     m_targetVideo.clear();
     m_targetList.clear();
     m_songList.clear();
@@ -260,6 +270,7 @@ void Player::reset()
     emit stateChanged();
     emit queueChanged();
     emit likeChanged();
+    emit ratingsChanged();
 }
 
 void Player::load(const QString &videoId, const QString &playlistId, double resumeAt)
@@ -299,6 +310,7 @@ void Player::navigate()
         url.setQuery(query);
     }
     m_staleDocument = m_document;
+    m_playCheck.stop();
     m_ready = false;
     m_buffering = false;
     m_ad = m_adHeld = false;
@@ -427,6 +439,20 @@ void Player::play()
     }
     m_holdPause = false;
     run(QStringLiteral("play"));
+    m_playCheck.start();
+}
+
+// The page did not start on play: open it again at the same place, rather than leave a button that does nothing.
+void Player::revive()
+{
+    if (!m_ready || !m_paused || m_ad || m_resumeAt >= 0 || m_song.isEmpty() || !m_pending.isEmpty())
+        return;
+    qCWarning(lcPlayer) << "play had no effect";
+    snapshotForRestore();
+    m_wantsPlay = true;
+    m_attempts = 0;
+    setStarting(true);
+    reload();
 }
 
 void Player::pause()
@@ -439,6 +465,7 @@ void Player::pause()
     }
     ++m_requestId; // a pick still being resolved must not sound later
     m_skip.stop();
+    m_playCheck.stop();
     if (m_starting || !m_ready) {
         m_wantsPlay = false;
         m_holdPause = true;
@@ -558,6 +585,55 @@ void Player::setLike(const QString &status)
     emit likeChanged();
 }
 
+void Player::setRating(const QString &videoId, const QString &status)
+{
+    m_ownRatings.insert(videoId);
+    m_ratings.insert(videoId, status);
+    ++m_ratingsVersion;
+    if (videoId == this->videoId())
+        setLike(status);
+    emit ratingsChanged();
+}
+
+// What the site says about a song. True when it is news; the caller announces it.
+bool Player::learnRating(const QString &videoId, const QString &status)
+{
+    if (videoId.isEmpty() || status.isEmpty() || m_ownRatings.contains(videoId) || m_ratings.value(videoId) == status)
+        return false;
+    m_ratings.insert(videoId, status);
+    ++m_ratingsVersion;
+    return true;
+}
+
+// The site's queue does not say what is liked, so the latest likes are read once from Liked Music.
+void Player::loadLikes(const QString &more, int page)
+{
+    if (page == 0 && (m_likesAsked || !m_session->isSignedIn()))
+        return;
+    m_likesAsked = true;
+    const QVariantMap args = more.isEmpty() ? QVariantMap{{QStringLiteral("browseId"), QStringLiteral("VLLM")}} : QVariantMap{{QStringLiteral("token"), more}};
+    m_api->read(more.isEmpty() ? QStringLiteral("playlist") : QStringLiteral("playlistMore"), args, this, [this, page](const QVariantMap &list, const QString &error) {
+        // Signed out meanwhile: the answer belongs to someone else.
+        if (!error.isEmpty() || !m_likesAsked)
+            return;
+        bool news = false;
+        for (const QVariant &entry : list.value(QStringLiteral("items")).toList())
+            news = learnRating(str(entry.toMap(), "videoId"), QStringLiteral("LIKE")) || news;
+        if (news) {
+            if (const QString known = ratingOf(videoId()); !known.isEmpty())
+                setLike(known);
+            emit ratingsChanged();
+        }
+        if (const QString next = str(list, "more"); !next.isEmpty() && page + 1 < kLikesPages)
+            loadLikes(next, page + 1);
+    });
+}
+
+bool Player::canRate() const
+{
+    return m_session->isSignedIn() && !videoId().isEmpty() && m_pending.isEmpty();
+}
+
 bool Player::rate(const QString &status)
 {
     const QString rated = videoId();
@@ -568,15 +644,12 @@ bool Player::rate(const QString &status)
         return true;
     }
     const QString previous = m_like;
-    setLike(status);
-    emit this->rated(rated, status);
+    setRating(rated, status);
     m_api->write(status == QLatin1String("LIKE") ? QStringLiteral("like/like") : status == QLatin1String("DISLIKE") ? QStringLiteral("like/dislike") : QStringLiteral("like/removelike"),
                  {{QStringLiteral("target"), QJsonObject{{QStringLiteral("videoId"), rated}}}}, this, [=, this](const QVariantMap &, const QString &error) {
                      if (error.isEmpty())
                          return;
-                     if (videoId() == rated)
-                         setLike(previous);
-                     emit this->rated(rated, previous);
+                     setRating(rated, previous);
                      emit notice(QStringLiteral("Couldn't update the rating"));
                  });
     return true;
@@ -860,6 +933,7 @@ void Player::postMessage(const QString &document, const QString &text)
         if (!paused && m_holdPause)
             run(QStringLiteral("pause"));
         if (!paused && !m_holdPause) {
+            m_playCheck.stop();
             m_wantsPlay = false;
             if (!m_ad && m_pending.isEmpty())
                 m_starting = false;
@@ -916,6 +990,7 @@ void Player::postMessage(const QString &document, const QString &text)
         m_queue = message.value(QLatin1String("items")).toArray().toVariantList();
         m_queueOffset = std::clamp(message.value(QLatin1String("offset")).toInt(), 0, 100000);
         emit queueChanged();
+        loadLikes();
     } else if (type == QLatin1String("ad")) {
         m_ad = message.value(QLatin1String("ad")).toBool();
         // No song is reported during an ad, and an ad may be longer than the wait for a load.
@@ -1005,7 +1080,8 @@ void Player::handleSong(const QJsonObject &message)
     emit positionChanged();
     savePosition();
     if (isNew) {
-        setLike(QStringLiteral("INDIFFERENT"));
+        const QString known = ratingOf(id);
+        setLike(known.isEmpty() ? QStringLiteral("INDIFFERENT") : known);
         fetchDetails();
         emit trackStarted();
     } else if (m_details.isEmpty() && !m_detailsLoading) {
@@ -1040,8 +1116,10 @@ void Player::fetchDetails()
                             break;
                         }
                     }
-                    if (const QString rating = str(page, "rating"); !rating.isEmpty() && str(page, "videoId") == id)
-                        setLike(rating);
+                    if (str(page, "videoId") == id && learnRating(id, str(page, "rating")))
+                        emit ratingsChanged();
+                    if (const QString known = ratingOf(id); !known.isEmpty())
+                        setLike(known);
                     if (!m_page && m_queue.isEmpty())
                         showQueue(items);
                     emit detailsChanged();
@@ -1064,4 +1142,5 @@ void Player::showQueue(const QVariantList &items)
     }
     m_queueOffset = 0;
     emit queueChanged();
+    loadLikes();
 }

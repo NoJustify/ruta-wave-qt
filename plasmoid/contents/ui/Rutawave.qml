@@ -1,0 +1,66 @@
+import QtQuick
+import org.kde.plasma.workspace.dbus as DBus
+
+// The running program as the widget sees it: MPRIS for playback, its own interface for the queue and ratings.
+Item {
+    id: root
+    property bool watching: false // the view is open, so the position is worth asking for
+    readonly property string service: "org.mpris.MediaPlayer2.rutawave"
+    readonly property string path: "/org/mpris/MediaPlayer2"
+    readonly property string playerIface: "org.mpris.MediaPlayer2.Player"
+    readonly property string widgetIface: "io.github.nojustify.rutawave.Widget"
+
+    readonly property bool running: watcher.registered
+    readonly property var song: {
+        try { return running ? JSON.parse(widget.properties.Song ?? "{}") : {} } catch (error) { return {} }
+    }
+    readonly property string title: song.title ?? ""
+    readonly property string artist: song.artist ?? ""
+    readonly property string artwork: song.artwork ?? ""
+    readonly property double length: (song.length ?? 0) * 1000000 // microseconds, as the position
+    readonly property double position: Number(media.properties.Position ?? 0)
+    readonly property bool hasSong: running && title !== ""
+    readonly property bool playing: running && media.properties.PlaybackStatus === "Playing"
+    readonly property string like: running ? (widget.properties.Like ?? "INDIFFERENT") : "INDIFFERENT"
+    readonly property bool canRate: running && (widget.properties.CanRate ?? false) == true
+    readonly property int queueIndex: running ? Number(widget.properties.QueueIndex ?? -1) : -1
+    readonly property var queue: {
+        try { return running ? JSON.parse(widget.properties.Queue ?? "[]") : [] } catch (error) { return [] }
+    }
+
+    readonly property var ratings: {
+        try { return running ? JSON.parse(widget.properties.Ratings ?? "{}") : {} } catch (error) { return {} }
+    }
+
+    DBus.DBusServiceWatcher {
+        id: watcher
+        busType: DBus.BusType.Session
+        watchedService: root.service
+        onRegisteredChanged: if (registered) { media.updateAll(); widget.updateAll() }
+    }
+    DBus.Properties { id: media; busType: DBus.BusType.Session; service: root.service; path: root.path; iface: root.playerIface }
+    DBus.Properties { id: widget; busType: DBus.BusType.Session; service: root.service; path: root.path; iface: root.widgetIface }
+
+    // MPRIS does not announce the position.
+    onSongChanged: if (watching && hasSong) media.update("Position")
+    Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: root.watching && root.hasSong; onTriggered: media.update("Position") }
+
+    function call(iface, member, args, signature) {
+        DBus.SessionBus.asyncCall({ service: service, path: path, iface: iface, member: member, arguments: args ?? [], signature: signature ?? "" })
+    }
+    function playPause() { call(playerIface, "PlayPause") }
+    function next() { call(playerIface, "Next") }
+    function previous() { call(playerIface, "Previous") }
+    function seek(to) {
+        call(widgetIface, "SeekTo", [new DBus.double(to / 1000000)], "(d)")
+        media.update("Position") // answered after the seek, so the slider does not jump back
+    }
+    function rate(status) { call(widgetIface, "Rate", [new DBus.string(like === status ? "INDIFFERENT" : status)], "(s)") }
+    function jump(index, videoId) { call(widgetIface, "Jump", [new DBus.int32(index), new DBus.string(videoId)], "(is)") }
+    function open() {
+        if (running)
+            call("org.mpris.MediaPlayer2", "Raise")
+        else
+            Qt.openUrlExternally("rutawave://open")
+    }
+}

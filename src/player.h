@@ -1,8 +1,10 @@
 #pragma once
 #include <QElapsedTimer>
+#include <QHash>
 #include <QJsonArray>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QSettings>
 #include <QTimer>
 #include <QVariantMap>
@@ -55,6 +57,7 @@ class Player : public QObject {
     Q_PROPERTY(QString repeatMode READ repeatMode NOTIFY modesChanged)
     Q_PROPERTY(bool shuffled READ isShuffled NOTIFY modesChanged)
     Q_PROPERTY(QString like READ like NOTIFY likeChanged)
+    Q_PROPERTY(int ratings READ ratings NOTIFY ratingsChanged) // grows with every change; read ratingOf() after it
     Q_PROPERTY(QVariantList queue READ queue NOTIFY queueChanged)
     Q_PROPERTY(int queueIndex READ queueIndex NOTIFY queueChanged)
 public:
@@ -81,6 +84,8 @@ public:
     QString repeatMode() const { return m_repeat; }
     bool isShuffled() const { return m_shuffled; }
     QString like() const { return m_like; }
+    bool canRate() const; // the current song can be liked now
+    int ratings() const { return m_ratingsVersion; }
     QVariantList queue() const { return m_queue; }
     int queueIndex() const;
 
@@ -107,6 +112,8 @@ public slots:
     void setRepeatMode(const QString &mode); // NONE, ALL or ONE
     void toggleShuffle();
     bool rate(const QString &status); // LIKE, DISLIKE or INDIFFERENT; false: nothing to rate right now
+    QString ratingOf(const QString &videoId) const { return m_ratings.value(videoId); } // empty: not known
+    void setRating(const QString &videoId, const QString &status); // the user's own change, for every place that shows it
     void jump(int index);
     void removeFromQueue(int index);
     void moveInQueue(int from, int to);
@@ -123,7 +130,7 @@ signals:
     void likeChanged();
     void queueChanged();
     void notice(const QString &text); // untranslated key
-    void rated(const QString &videoId, const QString &status); // also when a failed change is taken back
+    void ratingsChanged();
     void webPromptNeeded(const QUrl &url);
 
 private:
@@ -141,9 +148,12 @@ private:
     void runWhenUp(const QString &action, const QJsonArray &args = {});
     void syncRepeat();
     void setLike(const QString &status);
+    bool learnRating(const QString &videoId, const QString &status);
+    void loadLikes(const QString &more = {}, int page = 0);
     void reload();
     void snapshotForRestore();
     void crashed();
+    void revive();
     void run(const QString &action, const QJsonArray &args = {});
     bool command(const QString &action, const QJsonArray &args = {});
     QJsonArray row(int index) const;
@@ -177,6 +187,10 @@ private:
     bool m_shuffled = false;
     QString m_repeat = QStringLiteral("NONE");
     QString m_like = QStringLiteral("INDIFFERENT");
+    QHash<QString, QString> m_ratings; // by video id, as far as known
+    QSet<QString> m_ownRatings; // changed here; an answer already on its way may be older
+    int m_ratingsVersion = 0;
+    bool m_likesAsked = false;
 
     // The load under way
     QString m_targetVideo;
@@ -194,6 +208,7 @@ private:
     QString m_pageRepeat; // the page's own mode, brought in line with m_repeat
     int m_repeatTries = 0;
     QTimer m_repeatSync;
+    QTimer m_playCheck; // play was sent to the page and must show
     bool m_syncShuffle = false;
     bool m_shuffleOnce = false;
     int m_attempts = 0;

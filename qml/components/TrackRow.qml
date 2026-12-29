@@ -13,10 +13,8 @@ Rectangle {
     readonly property bool isSong: item.kind === "track" || item.kind === "episode"
     readonly property bool isCurrent: queueIndex >= 0 ? queueIndex === Player.queueIndex : isSong && item.videoId === Player.videoId
     readonly property bool available: item.available ?? true
-    // A change made here belongs to the song, not to this row: the row may show another song later.
-    property string ratedId
-    property string ratedAs
-    readonly property string rating: ratedId !== "" && ratedId === item.videoId ? ratedAs : (item.rating ?? "")
+    // What the player knows is newer than what the list came with.
+    readonly property string rating: { Player.ratings; return Player.ratingOf(item.videoId ?? "") || (item.rating ?? "") }
 
     implicitHeight: number > 0 ? 48 : compact ? 56 : 64
     radius: 8
@@ -39,11 +37,7 @@ Rectangle {
     HoverHandler { id: hover }
     TapHandler { onDoubleTapped: if (root.isSong) root.activate(); onTapped: { root.forceActiveFocus(Qt.MouseFocusReason); if (!root.isSong) root.activate() } }
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: root.openMenu() }
-    Loader { id: menuLoader; active: false; sourceComponent: ItemMenu { item: root.item; rating: root.queueIndex >= 0 && root.isCurrent ? Player.like : root.rating; queueIndex: root.queueIndex; playlist: root.playlist } }
-    Connections {
-        target: App
-        function onRatingChanged(videoId, status) { if (videoId === root.item.videoId) { root.ratedId = videoId; root.ratedAs = status } }
-    }
+    Loader { id: menuLoader; active: false; sourceComponent: ItemMenu { item: root.item; rating: root.rating; queueIndex: root.queueIndex; playlist: root.playlist } }
 
     Item {
         id: lead
@@ -129,7 +123,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             onClicked: root.openMenu()
         }
-        Icon { visible: root.rating === "LIKE"; name: "like"; size: 16; color: Theme.textSecondary; anchors.verticalCenter: parent.verticalCenter }
+        Icon { visible: root.rating === "LIKE" || root.rating === "DISLIKE"; name: root.rating === "DISLIKE" ? "dislike" : "like"; size: 16; color: Theme.textSecondary; anchors.verticalCenter: parent.verticalCenter }
         Caption { text: root.item.duration ?? ""; font.pixelSize: 13; color: Theme.textSecondary; anchors.verticalCenter: parent.verticalCenter }
     }
 }

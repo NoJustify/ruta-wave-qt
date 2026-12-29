@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -98,6 +99,46 @@ private slots:
         QVERIFY(o.player.rate("LIKE")); // a guest is asked to sign in
         QCOMPARE(notices.size(), 1);
     }
+    // A page that plays `videoId`; its messages come from the test.
+    static void report(Player &player, const QString &videoId)
+    {
+        player.findChild<QWebEnginePage *>("playerPage")->triggerAction(QWebEnginePage::Stop); // the real one stays silent
+        PageBridge page(&player, nullptr);
+        page.postMessage("test", R"({"type":"ready"})");
+        page.postMessage("test", QString(R"({"type":"song","videoDetails":{"videoId":"%1","title":"T","author":"A","lengthSeconds":"200"}})").arg(videoId));
+    }
+    void ratingsStayWithTheirSongs()
+    {
+        Objects o;
+        o.player.playTarget({{"videoId", "aaaaaaaaaaa"}});
+        report(o.player, "aaaaaaaaaaa");
+        o.player.setRating("aaaaaaaaaaa", "LIKE");
+        QCOMPARE(o.player.like(), "LIKE");
+        o.player.setRating("bbbbbbbbbbb", "DISLIKE"); // from a list, not the current song
+        QCOMPARE(o.player.like(), "LIKE");
+        report(o.player, "ccccccccccc");
+        QCOMPARE(o.player.like(), "INDIFFERENT");
+        report(o.player, "bbbbbbbbbbb");
+        QCOMPARE(o.player.like(), "DISLIKE");
+        report(o.player, "aaaaaaaaaaa"); // chosen a second time
+        QCOMPARE(o.player.like(), "LIKE");
+        QCOMPARE(o.player.ratingOf("ccccccccccc"), "");
+    }
+    // A page that ignores play is opened again where it was.
+    void playIsRetried()
+    {
+        Objects o;
+        o.player.playTarget({{"videoId", "aaaaaaaaaaa"}});
+        report(o.player, "aaaaaaaaaaa");
+        PageBridge page(&o.player, nullptr);
+        page.postMessage("test", R"({"type":"playback","paused":false,"time":30})");
+        page.postMessage("test", R"({"type":"playback","paused":true,"time":31})");
+        QVERIFY(!o.player.isLoading());
+        o.player.play();
+        QTRY_VERIFY_WITH_TIMEOUT(o.player.isLoading(), 8000);
+        QVERIFY(!o.player.isReady());
+        QCOMPARE(o.player.position(), 31.0);
+    }
     void sessionSurvivesPageLoads()
     {
         const QString base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/web";
@@ -120,6 +161,41 @@ private slots:
             QTest::qWait(1500);
             QVERIFY2(session.isSignedIn(), qPrintable(QStringLiteral("after the page, run %1").arg(run)));
         }
+    }
+    // The site's player may move to its second video element; pause and play must still be reported.
+    void bridgeFollowsTheVideoInUse()
+    {
+        QFile bridge(":/js/bridge.js");
+        QVERIFY(bridge.open(QIODevice::ReadOnly));
+        QWebEnginePage page;
+        QSignalSpy loaded(&page, &QWebEnginePage::loadFinished);
+        page.setHtml("<ytmusic-app></ytmusic-app><div id=movie_player><video id=a></video><video id=b></video></div>");
+        QVERIFY(loaded.wait(10000));
+        const auto evaluate = [&page](const QString &code) {
+            QVariant result;
+            bool done = false;
+            page.runJavaScript(code, [&](const QVariant &value) {
+                result = value;
+                done = true;
+            });
+            [&] { QTRY_VERIFY(done); }();
+            return result;
+        };
+        evaluate("window.sent = []; (() => { const post = (message) => sent.push(message);\n" + QString::fromUtf8(bridge.readAll()) + "\n})(); 0");
+        QTRY_VERIFY(evaluate("sent.some((m) => m.type === 'ready')").toBool());
+        const QString reported = evaluate(
+            "const fire = (id, name, paused) => {"
+            "  const video = document.getElementById(id);"
+            "  Object.defineProperty(video, 'paused', { value: paused, configurable: true });"
+            "  video.dispatchEvent(new Event(name));"
+            "};"
+            "sent.length = 0;"
+            "fire('b', 'play', false);" // the next track starts in the other element
+            "fire('a', 'pause', true);" // the old one stopping says nothing about the music
+            "fire('b', 'pause', true);"
+            "fire('b', 'play', false);"
+            "sent.filter((m) => m.type === 'playback').map((m) => m.paused ? 'paused' : 'playing').join()").toString();
+        QCOMPARE(reported, "playing,paused,playing");
     }
     void resumeIsParked()
     {

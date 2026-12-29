@@ -6,12 +6,44 @@
 
 #include <QGuiApplication>
 #include <QNetworkReply>
+#include <QPainter>
+#include <QStyleHints>
+
+namespace {
+// The app's own icon, or a one-colour mark like the other tray icons. With nothing chosen, Plasma paints the
+// installed theme icon in the panel's colour itself; elsewhere, and in a build that is not installed, the app
+// picks light or dark by the system's colour scheme.
+QIcon trayIcon(QString choice)
+{
+    if (choice == QLatin1String("original"))
+        return QIcon(QStringLiteral(":/assets/rutawave.svg"));
+    if (choice != QLatin1String("light") && choice != QLatin1String("dark")) {
+        const QString name = QStringLiteral("rutawave-symbolic");
+        if (qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QLatin1String("KDE")) && QIcon::hasThemeIcon(name))
+            return QIcon::fromTheme(name);
+        choice = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Light ? QStringLiteral("dark") : QStringLiteral("light");
+    }
+    const QColor color(choice == QLatin1String("dark") ? QStringLiteral("#232629") : QStringLiteral("#fcfcfc"));
+    const QIcon shape(QStringLiteral(":/assets/rutawave-symbolic.svg"));
+    QIcon icon;
+    for (const int size : {16, 22, 24, 32, 44, 64}) {
+        QPixmap pixmap = shape.pixmap(QSize(size, size), 1.0);
+        QPainter painter(&pixmap);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.fillRect(pixmap.rect(), color);
+        painter.end();
+        icon.addPixmap(pixmap);
+    }
+    return icon;
+}
+} // namespace
 
 Tray::Tray(App *app, Player *player, QObject *parent)
     : QObject(parent)
     , m_app(app)
     , m_player(player)
-    , m_icon(QIcon(QStringLiteral(":/assets/rutawave.svg")))
+    , m_icon(trayIcon(app->settings()->trayIcon))
+    , m_choice(app->settings()->trayIcon)
 {
     m_track = m_menu.addAction(QString());
     m_track->setEnabled(false);
@@ -29,6 +61,13 @@ Tray::Tray(App *app, Player *player, QObject *parent)
             m_player->togglePlay();
         else if (reason == QSystemTrayIcon::Trigger)
             emit toggleWindow();
+    });
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] { m_icon.setIcon(trayIcon(m_choice)); });
+    connect(app->settings(), &Settings::changed, this, [this] {
+        if (const QString choice = m_app->settings()->trayIcon; choice != m_choice) {
+            m_choice = choice;
+            m_icon.setIcon(trayIcon(choice));
+        }
     });
     connect(&m_icon, &QSystemTrayIcon::messageClicked, this, &Tray::showWindow);
     connect(player, &Player::songChanged, this, &Tray::refresh);

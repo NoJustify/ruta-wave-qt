@@ -14,6 +14,7 @@ class Settings : public QObject {
     Q_PROPERTY(QString startPage MEMBER startPage NOTIFY changed)
     Q_PROPERTY(QString lastPage MEMBER lastPage NOTIFY changed)
     Q_PROPERTY(bool showTray MEMBER showTray NOTIFY changed)
+    Q_PROPERTY(QString trayIcon MEMBER trayIcon NOTIFY changed)
     Q_PROPERTY(bool closeToTray MEMBER closeToTray NOTIFY changed)
     Q_PROPERTY(bool trayClickToggles MEMBER trayClickToggles NOTIFY changed)
     Q_PROPERTY(bool alwaysOnTop MEMBER alwaysOnTop NOTIFY changed)
@@ -32,6 +33,7 @@ public:
     QString startPage = QStringLiteral("home"); // home, explore, library or last
     QString lastPage = QStringLiteral("home");
     bool showTray = true;
+    QString trayIcon; // original, light or dark; empty is automatic, to suit the panel or colour scheme
     bool closeToTray = true;
     bool trayClickToggles = false;
     bool alwaysOnTop = false;

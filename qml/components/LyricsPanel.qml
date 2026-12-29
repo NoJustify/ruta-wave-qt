@@ -58,7 +58,7 @@ Item {
         // A scroll by hand stops the follow for a while.
         Timer { id: held; interval: 4000 }
         onMovementStarted: held.restart()
-        WheelHandler { target: null; onWheel: event => { held.restart(); event.accepted = false } }
+        WheelScroll { view: list; onScrolled: held.restart() }
         delegate: Item {
             id: line
             required property var modelData
@@ -100,6 +100,8 @@ Item {
         }
     }
     Flickable {
+        id: words
+        WheelScroll { view: words }
         anchors.fill: parent
         visible: root.plain !== ""
         contentHeight: body.height
