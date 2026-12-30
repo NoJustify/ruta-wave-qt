@@ -43,7 +43,10 @@ MouseArea {
         id: cover
         anchors.fill: icon
         anchors.margins: Math.round(Kirigami.Units.smallSpacing / 2)
-        visible: view.app.hasSong && status === Image.Ready
+        visible: view.app.hasSong && loaded
+        property bool loaded: false // the last cover stays until the next one is here
+        onStatusChanged: if (status !== Image.Loading) loaded = status === Image.Ready
+        retainWhileLoading: true
         source: view.app.artwork
         sourceSize: Qt.size(128, 128)
         fillMode: Image.PreserveAspectCrop

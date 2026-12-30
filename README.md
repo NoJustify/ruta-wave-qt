@@ -45,7 +45,7 @@ or your own colours or picture. Ads for free accounts stay as they are.
 ## Plasma widget
 
 On KDE Plasma the panel shows the current song. A click opens the controls, like and dislike, and the queue; a middle
-click pauses. The Linux packages include it: right-click the panel, choose "Add Widgets" and find RutaWave.
+click pauses. The magnifier searches for songs right in the widget and opens all other results in the app. The Linux packages include it: right-click the panel, choose "Add Widgets" and find RutaWave.
 
 ![The widget in the dark and light Breeze themes](docs/widget.webp)
 
@@ -132,7 +132,7 @@ cd build && cpack
 | `src/session`, `src/browsersignin` | web profile and session cookies; signing in through the browser |
 | `src/player`, `js/` | control of the site's player in a hidden page |
 | `src/mediacontrols_*`, `src/tray` | MPRIS, Windows media controls, tray |
-| `plasmoid/` | KDE Plasma widget: controls, ratings and the queue (add it with "Add Widgets") |
+| `plasmoid/` | KDE Plasma widget: controls, ratings, the queue and search (add it with "Add Widgets") |
 | `src/app`, `src/settings` | account, playlists, links; settings |
 | `qml/` | interface |
 | `tests/` | parser tests on saved and damaged answers; player state, links, settings |

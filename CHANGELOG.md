@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The Plasma widget searches for songs. All other results open in the window of the app.
+- The queue changes at once when a song is picked, with placeholders until the rest of it is known. The old queue used
+  to stay for a few seconds.
+
 ## 0.0.6
 
 - Themes: a button beside the account opens them. Default takes the colour of the cover as before, System takes the

@@ -1,4 +1,5 @@
 #include "mediacontrols.h"
+#include "apirequest.h"
 #include "app.h"
 #include "player.h"
 #include "settings.h"
@@ -11,6 +12,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QUrl>
 
 namespace {
 const QString kPath = QStringLiteral("/org/mpris/MediaPlayer2");
@@ -175,17 +177,19 @@ private:
     QString m_lastStatus;
 };
 
-// What MPRIS has no words for, for the Plasma widget: the queue and the rating of the current song.
+// What MPRIS has no words for, for the Plasma widget: the queue, the rating of the current song and the search.
 class WidgetInterface : public QDBusAbstractAdaptor {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "io.github.nojustify.rutawave.Widget")
     Q_PROPERTY(QString Song READ song)
     Q_PROPERTY(QString Queue READ queue)
     Q_PROPERTY(int QueueIndex READ queueIndex)
+    Q_PROPERTY(bool QueueLoading READ queueLoading)
     Q_PROPERTY(QString Ratings READ ratings)
     Q_PROPERTY(QString Like READ like)
     Q_PROPERTY(bool CanRate READ canRate)
     Q_PROPERTY(QString Theme READ theme)
+    Q_PROPERTY(QString Found READ found)
 public:
     WidgetInterface(App *app, Player *player, QObject *parent)
         : QDBusAbstractAdaptor(parent)
@@ -199,9 +203,27 @@ public:
             }
         };
         m_lastTheme = theme();
+        connect(&m_search, &ApiRequest::done, this, [this](const QVariantMap &page) {
+            m_query = m_asked;
+            m_found.clear();
+            QVariantList songs = page.value(QStringLiteral("items")).toList();
+            if (const QVariantMap top = page.value(QStringLiteral("top")).toMap(); !top.isEmpty())
+                songs.prepend(top);
+            for (const QVariant &song : std::as_const(songs)) {
+                const QVariantMap item = song.toMap();
+                if (m_found.size() < 20 && item.value(QStringLiteral("kind")) == QLatin1String("track") && item.value(QStringLiteral("available"), true).toBool())
+                    m_found.append(item);
+            }
+            publish({"Found"});
+        });
+        connect(&m_search, &ApiRequest::failed, this, [this] {
+            m_query = m_asked;
+            m_found.clear();
+            publish({"Found"});
+        });
         connect(app, &App::themeChanged, this, themed);
         connect(app->settings(), &Settings::changed, this, themed);
-        connect(player, &Player::queueChanged, this, [this] { publish({"Queue", "QueueIndex", "Ratings"}); });
+        connect(player, &Player::queueChanged, this, [this] { publish({"Queue", "QueueIndex", "QueueLoading", "Ratings"}); });
         connect(player, &Player::ratingsChanged, this, [this] { publish({"Ratings"}); });
         connect(player, &Player::likeChanged, this, [this] { publish({"Like"}); });
         connect(player, &Player::songChanged, this, [this] {
@@ -238,6 +260,7 @@ public:
         return QString::fromUtf8(QJsonDocument(rows).toJson(QJsonDocument::Compact));
     }
     int queueIndex() const { return m_player->queueIndex(); }
+    bool queueLoading() const { return m_player->isQueueLoading(); }
     // { videoId: LIKE or DISLIKE } for the songs of the queue. Apart from it, so that a like does not rebuild the list.
     QString ratings() const
     {
@@ -262,8 +285,48 @@ public:
                                 {QStringLiteral("veil"), m_app->themeVeil().name(QColor::HexArgb)}, {QStringLiteral("light"), m_app->themeLight()}};
         return QString::fromUtf8(QJsonDocument(theme).toJson(QJsonDocument::Compact));
     }
+    // { query, error, songs } of the last finished search. The query tells the widget whether it is the answer it waits for.
+    QString found() const
+    {
+        QJsonArray songs;
+        for (const QVariantMap &item : m_found) {
+            QStringList artists;
+            for (const QVariant &artist : item.value(QStringLiteral("artists")).toList())
+                artists.append(artist.toMap().value(QStringLiteral("name")).toString());
+            songs.append(QJsonObject{{QStringLiteral("videoId"), item.value(QStringLiteral("videoId")).toString()},
+                                     {QStringLiteral("title"), item.value(QStringLiteral("title")).toString()},
+                                     {QStringLiteral("artist"), artists.isEmpty() ? item.value(QStringLiteral("subtitle")).toString() : artists.join(QStringLiteral(", "))},
+                                     {QStringLiteral("artwork"), item.value(QStringLiteral("thumb")).toString()},
+                                     {QStringLiteral("length"), item.value(QStringLiteral("duration")).toString()}});
+        }
+        const QJsonObject found{{QStringLiteral("query"), m_query}, {QStringLiteral("error"), m_search.error()}, {QStringLiteral("songs"), songs}};
+        return QString::fromUtf8(QJsonDocument(found).toJson(QJsonDocument::Compact));
+    }
 
 public slots:
+    void Search(const QString &query)
+    {
+        const QString text = query.simplified().left(200);
+        if (text.isEmpty())
+            return;
+        m_asked = text; // the songs found before stay playable until the answer
+        // The parameter is the "Songs" filter of the search page.
+        m_search.run(QStringLiteral("search"), {{QStringLiteral("query"), text}, {QStringLiteral("params"), QStringLiteral("EgWKAQIIAWoSEAUQCRAQEAMQBBAKEA4QFRAR")}});
+    }
+    void PlayFound(const QString &videoId)
+    {
+        for (const QVariantMap &item : std::as_const(m_found)) {
+            if (item.value(QStringLiteral("videoId")).toString() == videoId) {
+                m_player->playItem(item);
+                return;
+            }
+        }
+    }
+    // The search page of the window, with albums, artists and the rest.
+    void ShowSearch(const QString &query)
+    {
+        m_app->openLink(QStringLiteral("https://music.youtube.com/search?q=") + QString::fromLatin1(QUrl::toPercentEncoding(query)));
+    }
     // The id guards against a queue that changed since the widget read it.
     void Jump(int index, const QString &videoId)
     {
@@ -296,6 +359,10 @@ private:
     Player *m_player;
     bool m_lastCanRate = false;
     QString m_lastTheme;
+    ApiRequest m_search;
+    QString m_asked;
+    QString m_query; // what m_found answers
+    QList<QVariantMap> m_found;
 };
 
 class MprisControls : public MediaControls {

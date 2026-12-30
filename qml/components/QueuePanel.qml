@@ -31,6 +31,31 @@ Item {
         cacheBuffer: 600
         ScrollBar.vertical: ScrollBar {}
         model: Grow { target: root.rows.length }
+        // The rows still to come.
+        footer: Column {
+            width: list.width
+            visible: Player.queueLoading
+            height: visible ? implicitHeight : 0
+            SequentialAnimation on opacity {
+                running: Player.queueLoading && root.visible
+                loops: Animation.Infinite
+                alwaysRunToEnd: true
+                NumberAnimation { to: 0.45; duration: 600; easing.type: Easing.InOutSine }
+                NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
+            }
+            Repeater {
+                model: Player.queueLoading ? 8 : 0
+                Item {
+                    id: blank
+                    required property int index
+                    width: list.width
+                    height: 56
+                    Rectangle { x: 8; width: 40; height: 40; radius: 6; anchors.verticalCenter: parent.verticalCenter; color: Theme.fill }
+                    Rectangle { x: 60; y: 14; width: blank.width * [0.5, 0.38, 0.58, 0.44][blank.index % 4]; height: 11; radius: 5; color: Theme.fill }
+                    Rectangle { x: 60; y: 33; width: blank.width * [0.26, 0.32, 0.22, 0.3][blank.index % 4]; height: 9; radius: 4; color: Theme.fill }
+                }
+            }
+        }
         property int dragFrom: -1
         property int dragTo: -1
         delegate: Item {
@@ -68,5 +93,5 @@ Item {
             }
         }
     }
-    StateView { anchors.centerIn: parent; empty: root.rows.length === 0; emptyTitle: "Your queue is empty"; emptyHint: "Play a song, or use Play next or Add to queue." }
+    StateView { anchors.centerIn: parent; empty: root.rows.length === 0 && !Player.queueLoading; emptyTitle: "Your queue is empty"; emptyHint: "Play a song, or use Play next or Add to queue." }
 }

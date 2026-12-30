@@ -17,6 +17,7 @@
 #include <QWebEngineUrlRequestInterceptor>
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 Q_LOGGING_CATEGORY(lcPlayer, "rutawave.player")
@@ -28,6 +29,7 @@ constexpr int kStablePlayback = 30000;
 constexpr int kMaxEnqueue = 50;
 constexpr int kLikesPages = 5; // about 500 of the latest likes
 constexpr int kPlayCheck = 5000;
+constexpr int kQueueSettle = 3000;
 constexpr int kRepeatSettle = 250;
 constexpr int kRepeatCheck = 1500;
 constexpr int kParkAfter = 10 * 60 * 1000;
@@ -55,6 +57,11 @@ QWebEngineScript script(const QString &name, const QString &source, QWebEngineSc
 
 QString str(const QVariantMap &map, const char *key) { return map.value(QLatin1String(key)).toString(); }
 QString bare(const QString &browseId) { return browseId.startsWith(QLatin1String("VL")) ? browseId.mid(2) : browseId; }
+QString firstArtist(const QVariantMap &item)
+{
+    const QVariantList artists = item.value(QStringLiteral("artists")).toList();
+    return artists.isEmpty() ? str(item, "subtitle") : str(artists.first().toMap(), "name");
+}
 } // namespace
 
 // Nobody sees the page, so its covers and fonts are not downloaded. Everything else, ads included, is left alone.
@@ -138,6 +145,8 @@ Player::Player(Session *session, InnerTube *api, QObject *parent)
         }
     });
     m_repeatSync.setSingleShot(true);
+    m_queueWait.setSingleShot(true);
+    connect(&m_queueWait, &QTimer::timeout, this, &Player::queueChanged);
     connect(&m_repeatSync, &QTimer::timeout, this, &Player::syncRepeat);
     m_playCheck.setSingleShot(true);
     m_playCheck.setInterval(kPlayCheck);
@@ -247,6 +256,7 @@ void Player::reset()
     m_pending.clear();
     m_details.clear();
     m_queue.clear();
+    m_queueWait.stop();
     m_queueOffset = 0;
     m_elapsed = 0;
     m_paused = true;
@@ -352,8 +362,12 @@ void Player::failStart(const QString &text)
         m_resumeAt = m_elapsed;
         m_holdPause = true;
         m_restoreQueue.clear();
+        std::tie(m_queue, m_queueOffset) = std::exchange(m_queueBefore, {});
     }
+    m_queueWait.stop();
+    emit queueChanged();
     emit songChanged();
+    emit detailsChanged();
     emit notice(text);
 }
 
@@ -732,10 +746,12 @@ void Player::setPending(const QVariantMap &item)
 {
     m_pending.clear();
     if (!str(item, "title").isEmpty()) {
-        m_pending = {{QStringLiteral("title"), item.value(QStringLiteral("title"))}, {QStringLiteral("artist"), item.value(QStringLiteral("subtitle"))},
+        m_pending = {{QStringLiteral("title"), item.value(QStringLiteral("title"))}, {QStringLiteral("artist"), firstArtist(item)},
                      {QStringLiteral("artwork"), item.value(QStringLiteral("thumb"))}};
     }
     emit songChanged();
+    emit positionChanged();
+    emit detailsChanged();
 }
 
 void Player::playItem(const QVariantMap &item)
@@ -785,6 +801,7 @@ int Player::newRequest()
         m_pending.clear();
         setStarting(false);
         emit songChanged();
+        emit detailsChanged();
     }
     return ++m_requestId;
 }
@@ -802,6 +819,7 @@ void Player::playTarget(const QVariantMap &target, const QVariantMap &preview, b
     m_shuffleOnce = shuffle;
     m_resolving = false;
     if (!videoId.isEmpty()) {
+        expectQueue(videoId, list, preview);
         load(videoId, list);
         return;
     }
@@ -819,7 +837,9 @@ void Player::playTarget(const QVariantMap &target, const QVariantMap &preview, b
             return;
         }
         m_resolving = false;
-        load(str(items.first().toMap(), "videoId"), list, m_resolvePaused ? 0 : -1);
+        const QString first = str(items.first().toMap(), "videoId");
+        expectQueue(first, list, items.first().toMap());
+        load(first, list, m_resolvePaused ? 0 : -1);
     });
 }
 
@@ -988,8 +1008,16 @@ void Player::postMessage(const QString &document, const QString &text)
         }
         emit modesChanged();
     } else if (type == QLatin1String("queue")) {
-        m_queue = message.value(QLatin1String("items")).toArray().toVariantList();
+        const QVariantList rows = message.value(QLatin1String("items")).toArray().toVariantList();
+        if (rows.isEmpty() && isQueueLoading())
+            return; // the page is only starting; the row of the picked song stays
+        m_queue = rows;
         m_queueOffset = std::clamp(message.value(QLatin1String("offset")).toInt(), 0, 100000);
+        // At first the page may have the picked song alone, and the rest a moment later, if there is any.
+        if (m_queue.size() > 1)
+            m_queueWait.stop();
+        else if (m_queueWait.isActive())
+            m_queueWait.start(kQueueSettle);
         emit queueChanged();
         loadLikes();
     } else if (type == QLatin1String("ad")) {
@@ -1015,8 +1043,11 @@ void Player::postMessage(const QString &document, const QString &text)
         m_whenUp.clear();
         m_restoreQueue.clear();
         m_pending.clear();
+        m_queueWait.stop();
+        emit queueChanged();
         setStarting(false);
         emit songChanged();
+        emit detailsChanged();
         emit notice(QStringLiteral("This track is unavailable"));
         // Skip on, unless the whole queue is unavailable.
         if (++m_unavailable < m_queue.size() && wasWanted)
@@ -1087,6 +1118,8 @@ void Player::handleSong(const QJsonObject &message)
         emit trackStarted();
     } else if (m_details.isEmpty() && !m_detailsLoading) {
         fetchDetails();
+    } else {
+        emit detailsChanged(); // the same song was picked again
     }
 }
 
@@ -1127,17 +1160,43 @@ void Player::fetchDetails()
                 });
 }
 
+// A pick replaces the queue at once: its own row, and the rest when the page has it. The rest cannot be asked for
+// ahead, a mix is different every time.
+void Player::expectQueue(const QString &videoId, const QString &playlistId, const QVariantMap &item)
+{
+    if (!isQueueLoading()) // not when a pick replaces another one under way
+        m_queueBefore = {m_queue, m_queueOffset};
+    // A row of the queue shown now, played while the page is away: the list stays, the mark moves.
+    const auto isPicked = [&videoId](const QVariant &entry) { return str(entry.toMap(), "videoId") == videoId; };
+    if (playlistId == m_targetList && std::any_of(m_queue.cbegin(), m_queue.cend(), isPicked)) {
+        bool found = false;
+        for (QVariant &entry : m_queue) {
+            QVariantMap row = entry.toMap();
+            row[QStringLiteral("selected")] = !found && isPicked(entry);
+            found = found || isPicked(entry);
+            entry = row;
+        }
+        emit queueChanged();
+        return;
+    }
+    m_queue.clear();
+    m_queueWait.start(kLoadTimeout);
+    QVariantMap track = item;
+    track[QStringLiteral("videoId")] = videoId;
+    showQueue(str(item, "title").isEmpty() ? QVariantList() : QVariantList{track});
+}
+
 // Until the page is up, Up next shows what the server would queue.
 void Player::showQueue(const QVariantList &items)
 {
+    const QString current = isQueueLoading() && !items.isEmpty() ? str(items.first().toMap(), "videoId") : videoId();
     bool found = false;
     for (const QVariant &entry : items) {
         const QVariantMap track = entry.toMap();
-        const QVariantList artists = track.value(QStringLiteral("artists")).toList();
-        const bool selected = !found && str(track, "videoId") == videoId();
+        const bool selected = !found && str(track, "videoId") == current;
         found = found || selected;
         m_queue.append(QVariantMap{{QStringLiteral("videoId"), str(track, "videoId")}, {QStringLiteral("title"), str(track, "title")},
-                                   {QStringLiteral("artist"), artists.isEmpty() ? str(track, "subtitle") : str(artists.first().toMap(), "name")},
+                                   {QStringLiteral("artist"), firstArtist(track)},
                                    {QStringLiteral("artwork"), str(track, "thumb")}, {QStringLiteral("length"), str(track, "duration")},
                                    {QStringLiteral("selected"), selected}});
     }

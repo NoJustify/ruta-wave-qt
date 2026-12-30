@@ -147,6 +147,38 @@ private slots:
         QCOMPARE(o.player.like(), "LIKE");
         QCOMPARE(o.player.ratingOf("ccccccccccc"), "");
     }
+    // The old queue is gone with the pick, not when the page has the new one.
+    void pickReplacesTheQueue()
+    {
+        Objects o;
+        const auto ids = [&o] {
+            QStringList out;
+            for (const QVariant &row : o.player.queue())
+                out.append(row.toMap()["videoId"].toString());
+            return out;
+        };
+        const auto track = [](const QString &id) { return QVariantMap{{"kind", "track"}, {"videoId", id}, {"title", "T"}, {"subtitle", "A • Album"}, {"artists", QVariantList{QVariantMap{{"name", "A"}}}}}; };
+        PageBridge page(&o.player, nullptr);
+        o.player.playItem(track("aaaaaaaaaaa"));
+        QCOMPARE(ids(), QStringList{"aaaaaaaaaaa"});
+        QCOMPARE(o.player.queueIndex(), 0);
+        QCOMPARE(o.player.artist(), "A");
+        QVERIFY(o.player.details().isEmpty());
+        QVERIFY(o.player.isQueueLoading());
+        report(o.player, "aaaaaaaaaaa");
+        page.postMessage("test", R"({"type":"queue","offset":0,"items":[]})");
+        QCOMPARE(ids(), QStringList{"aaaaaaaaaaa"});
+        page.postMessage("test", R"({"type":"queue","offset":0,"items":[{"videoId":"aaaaaaaaaaa","selected":true}]})");
+        QVERIFY(o.player.isQueueLoading()); // the page adds the rest a moment later
+        page.postMessage("test", R"({"type":"queue","offset":0,"items":[{"videoId":"aaaaaaaaaaa","selected":true},{"videoId":"bbbbbbbbbbb"}]})");
+        QVERIFY(!o.player.isQueueLoading());
+        QCOMPARE(ids().size(), 2);
+        o.player.playItem(track("ccccccccccc"));
+        QCOMPARE(ids(), QStringList{"ccccccccccc"});
+        QVERIFY(o.player.isQueueLoading());
+        page.postMessage("test", R"({"type":"queue","offset":0,"items":[{"videoId":"aaaaaaaaaaa"},{"videoId":"bbbbbbbbbbb"}]})"); // from the page that is leaving
+        QCOMPARE(ids(), QStringList{"ccccccccccc"});
+    }
     // A page that ignores play is opened again where it was.
     void playIsRetried()
     {

@@ -59,6 +59,7 @@ class Player : public QObject {
     Q_PROPERTY(QString like READ like NOTIFY likeChanged)
     Q_PROPERTY(int ratings READ ratings NOTIFY ratingsChanged) // grows with every change; read ratingOf() after it
     Q_PROPERTY(QVariantList queue READ queue NOTIFY queueChanged)
+    Q_PROPERTY(bool queueLoading READ isQueueLoading NOTIFY queueChanged) // the rows after the picked song are still to come
     Q_PROPERTY(int queueIndex READ queueIndex NOTIFY queueChanged)
 public:
     Player(Session *session, InnerTube *api, QObject *parent = nullptr);
@@ -72,7 +73,7 @@ public:
     double duration() const { return m_pending.isEmpty() ? m_song.value(QStringLiteral("duration")).toDouble() : 0; }
     bool isPending() const { return !m_pending.isEmpty(); } // picked, not confirmed by the page yet
     bool hasSong() const { return !m_song.isEmpty() || !m_pending.isEmpty(); }
-    QVariantMap details() const { return m_details; }
+    QVariantMap details() const { return m_pending.isEmpty() ? m_details : QVariantMap(); } // not those of the song before
     bool areDetailsLoading() const { return m_detailsLoading; }
     double position() const { return m_pending.isEmpty() ? m_elapsed : 0; }
     bool isPaused() const { return m_paused; }
@@ -87,6 +88,7 @@ public:
     bool canRate() const; // the current song can be liked now
     int ratings() const { return m_ratingsVersion; }
     QVariantList queue() const { return m_queue; }
+    bool isQueueLoading() const { return m_queueWait.isActive(); }
     int queueIndex() const;
 
     void resumeLast();
@@ -163,6 +165,7 @@ private:
     void setStarting(bool starting);
     void fetchDetails();
     void showQueue(const QVariantList &items);
+    void expectQueue(const QString &videoId, const QString &playlistId, const QVariantMap &item);
     void failStart(const QString &text);
 
     Session *m_session;
@@ -175,6 +178,8 @@ private:
     QVariantMap m_details; // up-next metadata for the song
     QVariantList m_queue;
     int m_queueOffset = 0;
+    std::pair<QVariantList, int> m_queueBefore; // for the song that comes back when a pick fails
+    QTimer m_queueWait; // runs until the page has filled the queue of a pick
     bool m_queueEdited = false; // differs from what the playlist alone would give
     bool m_detailsLoading = false;
     double m_elapsed = 0;

@@ -41,12 +41,27 @@ Item {
         return Math.floor(all / 60) + ":" + String(all % 60).padStart(2, "0")
     }
 
+    // With nothing playing the search is all there is to show.
+    property bool searching: false
+    readonly property bool searchShown: app.running && (searching || !app.hasSong)
+    Connections { target: view.app; function onWatchingChanged() { if (!view.app.watching) view.searching = false } }
+    SearchView {
+        anchors.fill: parent
+        anchors.margins: Kirigami.Units.smallSpacing
+        visible: view.searchShown
+        app: view.app
+        uk: view.uk
+        accent: view.theme?.accent ?? ""
+        onTyped: view.searching = true // a song that starts meanwhile does not take the field away
+        onClosed: view.searching = false
+    }
+
     PlasmaExtras.PlaceholderMessage {
         anchors.centerIn: parent
         width: parent.width - Kirigami.Units.gridUnit * 2
-        visible: !view.app.hasSong
+        visible: !view.app.running
         iconName: "rutawave"
-        text: view.app.running ? (view.uk ? "Нічого не грає" : "Nothing is playing") : (view.uk ? "RutaWave не запущено" : "RutaWave is not running")
+        text: view.uk ? "RutaWave не запущено" : "RutaWave is not running"
         helpfulAction: Kirigami.Action {
             text: view.uk ? "Відкрити RutaWave" : "Open RutaWave"
             icon.name: "rutawave"
@@ -57,7 +72,7 @@ Item {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Kirigami.Units.smallSpacing
-        visible: view.app.hasSong
+        visible: view.app.hasSong && !view.searchShown
         spacing: Kirigami.Units.smallSpacing
 
         RowLayout {
@@ -70,6 +85,7 @@ Item {
                 sourceSize: Qt.size(256, 256)
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
+                retainWhileLoading: true
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: view.app.open() }
             }
             ColumnLayout {
@@ -77,6 +93,14 @@ Item {
                 spacing: 0
                 Kirigami.Heading { Layout.fillWidth: true; level: 3; text: view.app.title; textFormat: Text.PlainText; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap }
                 PlasmaComponents.Label { Layout.fillWidth: true; text: view.app.artist; textFormat: Text.PlainText; elide: Text.ElideRight; opacity: 0.7 }
+            }
+            PlasmaComponents.ToolButton {
+                Layout.alignment: Qt.AlignTop
+                icon.name: "search"
+                display: PlasmaComponents.AbstractButton.IconOnly
+                text: view.uk ? "Пошук" : "Search"
+                onClicked: view.searching = true
+                PlasmaComponents.ToolTip { text: parent.text }
             }
         }
 
@@ -167,6 +191,36 @@ Item {
                 highlightMoveDuration: 0
                 function showCurrent() { if (view.app.queueIndex >= 0) positionViewAtIndex(view.app.queueIndex, ListView.Contain) }
                 onModelChanged: Qt.callLater(showCurrent)
+                // The rows still to come.
+                footer: Column {
+                    visible: view.app.queueLoading
+                    height: visible ? implicitHeight : 0
+                    SequentialAnimation on opacity {
+                        running: view.app.queueLoading && view.visible && Kirigami.Units.longDuration > 0
+                        loops: Animation.Infinite
+                        alwaysRunToEnd: true
+                        NumberAnimation { to: 0.45; duration: 600; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
+                    }
+                    Repeater {
+                        model: view.app.queueLoading ? 8 : 0
+                        Item {
+                            id: blank
+                            required property int index
+                            readonly property color tint: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+                            width: list.width
+                            height: list.rowHeight
+                            Rectangle { id: square; x: Kirigami.Units.smallSpacing * 2; anchors.verticalCenter: parent.verticalCenter; width: Kirigami.Units.iconSizes.medium; height: width; color: blank.tint }
+                            Column {
+                                anchors { left: square.right; leftMargin: Kirigami.Units.largeSpacing; verticalCenter: parent.verticalCenter }
+                                spacing: Kirigami.Units.smallSpacing
+                                Rectangle { width: blank.width * [0.5, 0.38, 0.58, 0.44][blank.index % 4]; height: Math.round(Kirigami.Units.gridUnit * 0.55); radius: height / 2; color: blank.tint }
+                                Rectangle { width: blank.width * [0.26, 0.32, 0.22, 0.3][blank.index % 4]; height: Math.round(Kirigami.Units.gridUnit * 0.4); radius: height / 2; color: blank.tint }
+                            }
+                        }
+                    }
+                }
+                readonly property real rowHeight: Math.max(Kirigami.Units.gridUnit * 2.5, itemAtIndex(0)?.height ?? 0)
                 Connections { target: view.app; function onQueueIndexChanged() { Qt.callLater(list.showCurrent) } }
                 delegate: PlasmaComponents.ItemDelegate {
                     id: row
@@ -175,7 +229,7 @@ Item {
                     width: ListView.view.width
                     readonly property bool current: index === view.app.queueIndex
                     highlighted: current && !view.theme
-                    Rectangle { visible: row.current && !!view.theme; z: -0.5; anchors.fill: parent; radius: Kirigami.Units.cornerRadius; color: view.theme?.accent ?? "transparent"; opacity: view.theme?.light || color.hslLightness < 0.75 ? 0.45 : 0.22 }
+                    Rectangle { visible: row.current && !!view.theme; z: -0.5; anchors.fill: parent; radius: Kirigami.Units.cornerRadius; color: view.theme?.accent ?? "transparent"; opacity: (view.theme?.light ? color.hslLightness > 0.25 : color.hslLightness < 0.75) ? 0.45 : 0.22 }
                     onClicked: view.app.jump(index, modelData.videoId)
                     contentItem: RowLayout {
                         spacing: Kirigami.Units.largeSpacing

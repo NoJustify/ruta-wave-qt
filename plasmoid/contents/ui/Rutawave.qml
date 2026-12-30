@@ -24,6 +24,7 @@ Item {
     readonly property string like: running ? (widget.properties.Like ?? "INDIFFERENT") : "INDIFFERENT"
     readonly property bool canRate: running && (widget.properties.CanRate ?? false) == true
     readonly property int queueIndex: running ? Number(widget.properties.QueueIndex ?? -1) : -1
+    readonly property bool queueLoading: running && (widget.properties.QueueLoading ?? false) == true
     readonly property var queue: {
         try { return running ? JSON.parse(widget.properties.Queue ?? "[]") : [] } catch (error) { return [] }
     }
@@ -36,6 +37,24 @@ Item {
     readonly property var theme: {
         try { const chosen = JSON.parse(running ? widget.properties.Theme ?? "{}" : "{}"); return chosen.base ? chosen : null } catch (error) { return null }
     }
+
+    // The search: what was asked for last, and the songs once the program has answered exactly that.
+    property string query: ""
+    property bool late: false // no answer came
+    readonly property var found: {
+        try { const found = JSON.parse(running ? widget.properties.Found ?? "{}" : "{}"); return found.query === query && query !== "" ? found : null } catch (error) { return null }
+    }
+    Timer { id: patience; interval: 20000; onTriggered: root.late = true }
+    function search(text) {
+        query = text.trim().replace(/\s+/g, " ").slice(0, 200)
+        late = false
+        if (query === "")
+            return
+        call(widgetIface, "Search", [new DBus.string(query)], "(s)")
+        patience.restart()
+    }
+    function playFound(videoId) { call(widgetIface, "PlayFound", [new DBus.string(videoId)], "(s)") }
+    function showSearch(text) { call(widgetIface, "ShowSearch", [new DBus.string(text)], "(s)") }
 
     DBus.DBusServiceWatcher {
         id: watcher
