@@ -21,14 +21,14 @@ Item {
         anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
         spacing: 8
         IconButton {
-            id: palette
-            glyph: "palette"
+            id: themeButton
+            glyph: "sparkle"
             glyphSize: 22
             tip: App.t("Theme")
             onClicked: themes.opened ? themes.close() : themes.open()
-            // The dots of the palette are in the colour of the theme.
-            Icon { anchors.centerIn: parent; name: "palette-dots"; size: palette.glyphSize; color: Theme.accent; scale: palette.pressed ? 0.92 : 1 }
-            ThemePopup { id: themes; x: palette.width - width; y: palette.height + 8 }
+            // The small star is in the colour of the theme.
+            Icon { anchors.centerIn: parent; name: "sparkle-small"; size: themeButton.glyphSize; color: Theme.accent; scale: themeButton.pressed ? 0.92 : 1 }
+            ThemePopup { id: themes; x: themeButton.width - width; y: themeButton.height + 8 }
         }
         PillButton { visible: !App.signedIn; active: true; text: App.t("Sign in"); onClicked: App.signIn() }
         IconButton {
