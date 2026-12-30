@@ -166,6 +166,7 @@ private:
     void fetchDetails();
     void showQueue(const QVariantList &items);
     void expectQueue(const QString &videoId, const QString &playlistId, const QVariantMap &item);
+    void returnToSong();
     void failStart(const QString &text);
 
     Session *m_session;
@@ -179,6 +180,7 @@ private:
     QVariantList m_queue;
     int m_queueOffset = 0;
     std::pair<QVariantList, int> m_queueBefore; // for the song that comes back when a pick fails
+    bool m_pickFailed = false; // the picked song is unavailable, and the page may still go on to the next
     QTimer m_queueWait; // runs until the page has filled the queue of a pick
     bool m_queueEdited = false; // differs from what the playlist alone would give
     bool m_detailsLoading = false;

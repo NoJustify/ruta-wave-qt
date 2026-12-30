@@ -1,10 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.0.7
 
-- The Plasma widget searches for songs. All other results open in the window of the app.
+- The Plasma widget searches for songs: the magnifier opens the search, a click or Enter plays a song. All other
+  results open in the window of the app. With nothing playing the widget shows the search at once.
 - The queue changes at once when a song is picked, with placeholders until the rest of it is known. The old queue used
   to stay for a few seconds.
+- Fixed: the artist and the position of the song before were shown under the title of a picked one until it started.
+- Fixed: the cover in the panel and in the widget went blank for a moment when the song changed.
+- Fixed: after a pick of an unavailable song, Play brings the previous song and its queue back.
+- The current row of the widget's queue is easier to read in a light theme with a dark accent.
 
 ## 0.0.6
 

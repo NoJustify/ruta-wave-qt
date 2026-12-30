@@ -146,7 +146,15 @@ Player::Player(Session *session, InnerTube *api, QObject *parent)
     });
     m_repeatSync.setSingleShot(true);
     m_queueWait.setSingleShot(true);
-    connect(&m_queueWait, &QTimer::timeout, this, &Player::queueChanged);
+    connect(&m_queueWait, &QTimer::timeout, this, [this] {
+        if (m_pickFailed) { // and the page had nothing to go on with
+            m_pickFailed = false;
+            m_paused = true;
+            returnToSong();
+            emit stateChanged();
+        }
+        emit queueChanged();
+    });
     connect(&m_repeatSync, &QTimer::timeout, this, &Player::syncRepeat);
     m_playCheck.setSingleShot(true);
     m_playCheck.setInterval(kPlayCheck);
@@ -256,6 +264,8 @@ void Player::reset()
     m_pending.clear();
     m_details.clear();
     m_queue.clear();
+    m_queueBefore = {};
+    m_pickFailed = false;
     m_queueWait.stop();
     m_queueOffset = 0;
     m_elapsed = 0;
@@ -346,6 +356,20 @@ void Player::reload()
     navigate();
 }
 
+// After a failed pick the song before it is shown again: Play must bring that one back, with its queue.
+void Player::returnToSong()
+{
+    if (m_song.isEmpty() || (m_targetVideo == videoId() && m_targetList == m_songList))
+        return;
+    m_targetVideo = videoId();
+    m_targetList = m_songList;
+    destroyPage();
+    m_resumeAt = m_elapsed;
+    m_holdPause = true;
+    m_restoreQueue.clear();
+    std::tie(m_queue, m_queueOffset) = std::exchange(m_queueBefore, {});
+}
+
 void Player::failStart(const QString &text)
 {
     m_watchdog.stop();
@@ -354,16 +378,7 @@ void Player::failStart(const QString &text)
     m_pending.clear();
     m_paused = true;
     setStarting(false);
-    if (!m_song.isEmpty() && (m_targetVideo != videoId() || m_targetList != m_songList)) {
-        // The song shown again is the one before the failed pick: Play must bring that one back.
-        m_targetVideo = videoId();
-        m_targetList = m_songList;
-        destroyPage();
-        m_resumeAt = m_elapsed;
-        m_holdPause = true;
-        m_restoreQueue.clear();
-        std::tie(m_queue, m_queueOffset) = std::exchange(m_queueBefore, {});
-    }
+    returnToSong();
     m_queueWait.stop();
     emit queueChanged();
     emit songChanged();
@@ -1014,10 +1029,12 @@ void Player::postMessage(const QString &document, const QString &text)
         m_queue = rows;
         m_queueOffset = std::clamp(message.value(QLatin1String("offset")).toInt(), 0, 100000);
         // At first the page may have the picked song alone, and the rest a moment later, if there is any.
-        if (m_queue.size() > 1)
+        if (m_queue.size() > 1) {
             m_queueWait.stop();
-        else if (m_queueWait.isActive())
+            m_pickFailed = false;
+        } else if (m_queueWait.isActive()) {
             m_queueWait.start(kQueueSettle);
+        }
         emit queueChanged();
         loadLikes();
     } else if (type == QLatin1String("ad")) {
@@ -1043,14 +1060,16 @@ void Player::postMessage(const QString &document, const QString &text)
         m_whenUp.clear();
         m_restoreQueue.clear();
         m_pending.clear();
-        m_queueWait.stop();
-        emit queueChanged();
         setStarting(false);
         emit songChanged();
         emit detailsChanged();
         emit notice(QStringLiteral("This track is unavailable"));
+        if (isQueueLoading()) {
+            m_pickFailed = true;
+            m_queueWait.start(kQueueSettle);
+        }
         // Skip on, unless the whole queue is unavailable.
-        if (++m_unavailable < m_queue.size() && wasWanted)
+        if ((++m_unavailable < m_queue.size() || isQueueLoading()) && wasWanted)
             m_skip.start();
     }
 }
@@ -1081,6 +1100,7 @@ void Player::handleSong(const QJsonObject &message)
               {QStringLiteral("artwork"), covers.isEmpty() ? QString() : Parser::at(covers.last(), "url").toString()},
               {QStringLiteral("duration"), Parser::at(details, "lengthSeconds").toString().toDouble()}};
     m_pending.clear();
+    m_pickFailed = false;
     m_unavailable = 0;
     m_playedFor.start();
     if (m_resumeAt >= 0) {
@@ -1180,6 +1200,7 @@ void Player::expectQueue(const QString &videoId, const QString &playlistId, cons
         return;
     }
     m_queue.clear();
+    m_pickFailed = false;
     m_queueWait.start(kLoadTimeout);
     QVariantMap track = item;
     track[QStringLiteral("videoId")] = videoId;

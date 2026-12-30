@@ -20,15 +20,15 @@ until you press Play, and it goes away after ten minutes of pause; the track, th
 
 | | RutaWave | Web app in its own Chrome |
 | --- | --- | --- |
-| Open, nothing playing | ≈ 150 MB, 0 % CPU | ≈ 460 MB, 5 % CPU |
-| Playing | ≈ 350 MB, 3–4 % CPU | ≈ 505 MB, 10 % CPU |
-| Playing, after browsing eight pages | ≈ 405 MB, 3–7 % CPU | ≈ 630 MB, 16 % CPU |
-| Paused | ≈ 185 MB, 0 % CPU (after ten minutes) | ≈ 485 MB, 1 % CPU |
+| Open, nothing playing | ≈ 145 MB, 0 % CPU | ≈ 465 MB, 2 % CPU |
+| Playing | ≈ 350 MB, 4–5 % CPU | ≈ 515 MB, 11 % CPU |
+| Playing, after browsing eight pages | ≈ 415 MB, 3–4 % CPU | ≈ 605 MB, 16 % CPU |
+| Paused | ≈ 190 MB, 0 % CPU (after ten minutes) | ≈ 490 MB, 1 % CPU |
 
 Arch Linux, Qt 6.12, a 1280×800 window, the same track, a clean profile without an account; anonymous and shared
 memory of all processes as counted by cgroups, without the virtual compositor they ran in, within a minute of the
 start; CPU is in percent of one core. Both were driven by a script through the same eight pages; RutaWave's ten minutes
-of pause were shortened for the measurement, and Chrome was measured half a minute into its pause. Version 0.0.6 with the default theme, the average of two runs
+of pause were shortened for the measurement, and Chrome was measured half a minute into its pause. Version 0.0.7 with the default theme, the average of two runs
 of RutaWave and one or two of Chrome (those where its page did not load are left out), on a Ryzen laptop with Radeon 680M graphics; `tests/measure/measure.sh`
 repeats it. In real use, with an
 account, the app on the same laptop took about 640 MB after a few minutes of playing (counted as PSS, which also

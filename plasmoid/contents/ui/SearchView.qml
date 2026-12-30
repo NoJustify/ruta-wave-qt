@@ -19,7 +19,7 @@ ColumnLayout {
     readonly property bool waiting: wait.running || (app.query !== "" && !app.found && !app.late)
     spacing: Kirigami.Units.smallSpacing
 
-    function start() { if (visible) { field.forceActiveFocus(); field.selectAll() } }
+    function start() { if (visible) { field.forceActiveFocus(); field.selectAll(); if (app.query === "") ask() } }
     Component.onCompleted: { take(); Qt.callLater(start) }
     onVisibleChanged: Qt.callLater(start)
     Connections { target: view.app; function onWatchingChanged() { if (view.app.watching) Qt.callLater(view.start) } }

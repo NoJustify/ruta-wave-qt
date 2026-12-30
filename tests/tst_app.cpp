@@ -179,6 +179,21 @@ private slots:
         page.postMessage("test", R"({"type":"queue","offset":0,"items":[{"videoId":"aaaaaaaaaaa"},{"videoId":"bbbbbbbbbbb"}]})"); // from the page that is leaving
         QCOMPARE(ids(), QStringList{"ccccccccccc"});
     }
+    void unavailablePickGivesTheSongBack()
+    {
+        Objects o;
+        o.player.playTarget({{"videoId", "aaaaaaaaaaa"}});
+        report(o.player, "aaaaaaaaaaa");
+        PageBridge page(&o.player, nullptr);
+        page.postMessage("test", R"({"type":"queue","offset":0,"items":[{"videoId":"aaaaaaaaaaa","selected":true},{"videoId":"bbbbbbbbbbb"}]})");
+        o.player.playTarget({{"videoId", "ccccccccccc"}}, {{"title", "Gone"}});
+        QCOMPARE(o.player.queue().size(), 1);
+        page.postMessage("next", R"({"type":"error"})");
+        QTRY_COMPARE_WITH_TIMEOUT(o.player.queue().size(), 2, 5000);
+        QVERIFY(!o.player.isQueueLoading());
+        QCOMPARE(o.player.videoId(), "aaaaaaaaaaa");
+        QVERIFY(o.player.isPaused());
+    }
     // A page that ignores play is opened again where it was.
     void playIsRetried()
     {

@@ -44,7 +44,7 @@ Item {
     readonly property var found: {
         try { const found = JSON.parse(running ? widget.properties.Found ?? "{}" : "{}"); return found.query === query && query !== "" ? found : null } catch (error) { return null }
     }
-    Timer { id: patience; interval: 20000; onTriggered: root.late = true }
+    Timer { id: patience; interval: 20000; onTriggered: root.late = !root.found }
     function search(text) {
         query = text.trim().replace(/\s+/g, " ").slice(0, 200)
         late = false
@@ -60,7 +60,7 @@ Item {
         id: watcher
         busType: DBus.BusType.Session
         watchedService: root.service
-        onRegisteredChanged: if (registered) { media.updateAll(); widget.updateAll() }
+        onRegisteredChanged: if (registered) { media.updateAll(); widget.updateAll() } else root.query = "" // what was found is gone with the program
     }
     DBus.Properties { id: media; busType: DBus.BusType.Session; service: root.service; path: root.path; iface: root.playerIface }
     DBus.Properties { id: widget; busType: DBus.BusType.Session; service: root.service; path: root.path; iface: root.widgetIface }
