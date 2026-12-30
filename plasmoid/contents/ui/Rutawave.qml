@@ -32,6 +32,11 @@ Item {
         try { return running ? JSON.parse(widget.properties.Ratings ?? "{}") : {} } catch (error) { return {} }
     }
 
+    // The theme chosen in the app; null when the widget is to look like the desktop.
+    readonly property var theme: {
+        try { const chosen = JSON.parse(running ? widget.properties.Theme ?? "{}" : "{}"); return chosen.base ? chosen : null } catch (error) { return null }
+    }
+
     DBus.DBusServiceWatcher {
         id: watcher
         busType: DBus.BusType.Session

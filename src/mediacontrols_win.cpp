@@ -148,6 +148,6 @@ private:
     media::SystemMediaTransportControls m_controls{nullptr};
 };
 
-MediaControls *MediaControls::create(Player *player, QWindow *window, QObject *parent) { return new SmtcControls(player, window, parent); }
+MediaControls *MediaControls::create(App *, Player *player, QWindow *window, QObject *parent) { return new SmtcControls(player, window, parent); }
 
 #include "mediacontrols_win.moc"

@@ -1,9 +1,9 @@
 import QtQuick
 
 // The large player: artwork on the left, Up next / Lyrics / Related on the right.
-Rectangle {
+Item {
     id: root
-    gradient: Gradient { GradientStop { position: 0; color: Theme.headerTop } GradientStop { position: 1; color: Theme.base } }
+    Backdrop { width: parent.width; height: root.parent?.height ?? 0; fade: root.height } // down behind the player bar too
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: wheel => wheel.accepted = true }
     readonly property bool wide: width > 860
     readonly property int panelWidth: wide ? Math.max(360, Math.min(460, width * 0.36)) : width - 48

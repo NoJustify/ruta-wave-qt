@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Themes: a button beside the account opens them. Default takes the colour of the cover as before, System takes the
+  colours of the desktop, eight more stay the same whatever plays, and a picture of your own can lie behind the window.
+  The Plasma widget can use the theme too. This replaces "Use artwork colours" in Settings.
+- Fixed: some settings, notifications and the tray icon among them, took effect only after a restart.
+
 ## 0.0.5
 
 - The browser window closes right after the sign-in; it used to stay on YouTube Music for up to ten seconds. The app

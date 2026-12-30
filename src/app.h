@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QStringList>
+#include <QUrl>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 #include <functional>
@@ -28,10 +29,20 @@ class App : public QObject {
     Q_PROPERTY(bool playlistsFailed READ playlistsFailed NOTIFY playlistsChanged)
     Q_PROPERTY(QColor themeBase READ themeBase NOTIFY themeChanged)
     Q_PROPERTY(QColor themeTop READ themeTop NOTIFY themeChanged)
+    Q_PROPERTY(QColor themeAccent READ themeAccent NOTIFY themeChanged)
+    Q_PROPERTY(QString themeImage READ themeImage NOTIFY themeChanged)
+    Q_PROPERTY(QVariantList themes READ themes NOTIFY themesChanged)
+    Q_PROPERTY(bool hasWidget READ hasWidget CONSTANT)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(bool canStayOnTop READ canStayOnTop CONSTANT)
     Q_PROPERTY(bool launchAtLogin READ launchAtLogin WRITE setLaunchAtLogin NOTIFY launchAtLoginChanged)
 public:
+    struct Theme {
+        QColor base, top, accent;
+        QString image;
+        bool operator==(const Theme &) const = default;
+    };
+
     App(Settings *settings, Session *session, InnerTube *api, Player *player, QObject *parent = nullptr);
 
     static App *create(QQmlEngine *, QJSEngine *); // the one main() made
@@ -43,8 +54,16 @@ public:
     QString pageId() const;
     QVariantList playlists() const { return m_playlists; }
     bool playlistsFailed() const { return m_playlistsFailed; }
-    QColor themeBase() const { return m_themeBase; }
-    QColor themeTop() const { return QColor::fromHsvF(m_themeBase.hsvHueF() < 0 ? 0 : m_themeBase.hsvHueF(), m_themeBase.hsvSaturationF(), std::min(1.0f, m_themeBase.valueF() * 1.35f)); }
+    QColor themeBase() const { return m_theme.base; }
+    QColor themeTop() const { return m_theme.top; }
+    QColor themeAccent() const { return m_theme.accent; }
+    QString themeImage() const { return m_theme.image; } // file URL of the picture behind the window, or empty
+    QVariantList themes() const; // { key, name, base, top, accent }
+    bool hasWidget() const; // the desktop is Plasma
+    // The user's picture becomes the theme. The app keeps a copy; false when the file is not a picture.
+    bool setThemeImage(const QString &path);
+    Q_INVOKABLE void chooseThemeImage();
+    Q_INVOKABLE QUrl pictureUrl(const QString &path) const { return QUrl::fromLocalFile(path); }
     QString version() const;
     bool canStayOnTop() const;
     bool launchAtLogin() const;
@@ -80,6 +99,9 @@ public:
     Q_INVOKABLE void removeFromHistory(const QString &feedbackToken);
     Q_INVOKABLE void reloadPlaylists();
 
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override;
+
 signals:
     void ready(); // the session is restored, requests may start
     void identityChanged();
@@ -87,6 +109,7 @@ signals:
     void accountChanged();
     void playlistsChanged();
     void themeChanged();
+    void themesChanged(); // the system's colours are other ones
     void launchAtLoginChanged();
     void toast(const QString &text);
     void signInPrompt(const QString &reason);
@@ -113,7 +136,8 @@ private:
     void loadLanguage();
     void loadAccount();
     void updateTheme();
-    void setTheme(const QColor &color);
+    void setTheme(const Theme &theme);
+    void loadCoverColor(const QString &artwork);
 
     Settings *m_settings;
     Session *m_session;
@@ -128,7 +152,8 @@ private:
     int m_playlistsRequest = 0;
     void addPlaylists(int id, const QVariantMap &data, int page);
     QList<std::function<void()>> m_edits; // playlist edits go out one by one, in order
-    QColor m_themeBase{0x31, 0x31, 0x31};
-    QString m_themeArtwork;
-    bool m_themeColored = false;
+    Theme m_theme;
+    QString m_themeName; // what the theme was last made from
+    QString m_themeSource;
+    bool m_themeKnown = false;
 };

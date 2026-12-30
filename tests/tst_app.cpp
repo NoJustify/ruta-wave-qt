@@ -15,6 +15,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
@@ -24,7 +25,7 @@ class AppTest : public QObject {
     Q_OBJECT
 
     struct Objects {
-        Settings settings;
+        Settings settings{nullptr};
         Session session;
         InnerTube api{&session};
         Player player{&session, &api};
@@ -347,19 +348,88 @@ private slots:
         o.app.setSaved("PLabc", true);
         QCOMPARE(prompts.count(), 3);
     }
+    void settingsAreSharedWithQml()
+    {
+        // Otherwise QML has a second object, and what is chosen there reaches the program only after a restart.
+        QVERIFY(!std::is_default_constructible_v<Settings>);
+        Settings settings{nullptr};
+        QCOMPARE(Settings::create(nullptr, nullptr), &settings);
+    }
     void settingsAreStored()
     {
         {
-            Settings settings;
+            Settings settings{nullptr};
             QVERIFY(settings.showTray);
             settings.setProperty("showTray", false);
             settings.setProperty("startPage", "last");
         }
         QSettings().sync();
-        const Settings settings;
+        const Settings settings{nullptr};
         QVERIFY(!settings.showTray);
         QCOMPARE(settings.startPage, "last");
         QVERIFY(settings.closeToTray);
+    }
+    void themes()
+    {
+        QTemporaryDir folder;
+        const QString picture = folder.filePath("blue.png"), text = folder.filePath("text.png");
+        QImage image(4000, 1000, QImage::Format_ARGB32);
+        image.fill(Qt::blue);
+        QVERIFY(image.save(picture));
+        QFile file(text);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("not a picture") > 0);
+        file.close();
+        QString copy;
+        {
+            Objects o;
+            const QColor plain = o.app.themeBase();
+            QCOMPARE(plain, QColor(0x31, 0x31, 0x31));
+            QSignalSpy changes(&o.app, &App::themeChanged);
+            saveLast(42);
+            o.player.resumeLast(); // no cover: nothing to take a colour from
+            QCOMPARE(changes.count(), 0);
+            o.settings.setProperty("theme", "ocean");
+            QCOMPARE(changes.count(), 1);
+            QVERIFY(o.app.themeBase() != plain);
+            o.settings.setProperty("showTray", false);
+            QCOMPARE(changes.count(), 1);
+            emit o.player.songChanged(); // a chosen theme stays whatever plays
+            QCOMPARE(changes.count(), 1);
+
+            o.settings.setProperty("theme", "system");
+            const QPalette before = QGuiApplication::palette();
+            QPalette light = before;
+            light.setColor(QPalette::Window, QColor(0xef, 0xf0, 0xf1));
+            light.setColor(QPalette::Accent, QColor(0x3d, 0xae, 0xe9));
+            QApplication::setPalette(light);
+            QTRY_VERIFY(o.app.themeAccent().hslHue() == QColor(0x3d, 0xae, 0xe9).hslHue());
+            QVERIFY(o.app.themeBase().valueF() < 0.25); // the text is white
+            QApplication::setPalette(before);
+            o.settings.setProperty("theme", "no such theme");
+            QCOMPARE(o.app.themeBase(), plain);
+
+            QVERIFY(!o.app.setThemeImage(text));
+            QVERIFY(!o.app.setThemeImage(folder.filePath("missing.png")));
+            QVERIFY(o.app.themeImage().isEmpty());
+            QVERIFY(o.app.setThemeImage(picture));
+            const QString first = o.settings.themeImage;
+            QVERIFY(QFile::exists(first));
+            QCOMPARE(QImage(first).size(), QSize(1920, 480));
+            QVERIFY(o.app.themeBase().blue() > o.app.themeBase().red());
+            QTest::qWait(5);
+            QVERIFY(o.app.setThemeImage(picture));
+            copy = o.settings.themeImage;
+            QVERIFY(copy != first && !QFile::exists(first) && QFile::exists(copy));
+        }
+        QVERIFY(QFile::remove(picture)); // the app has its own copy
+        {
+            Objects o;
+            QCOMPARE(o.app.themeImage(), QUrl::fromLocalFile(copy).toString());
+        }
+        QVERIFY(QFile::remove(copy));
+        Objects o;
+        QVERIFY(o.app.themeImage().isEmpty());
+        QCOMPARE(o.app.themeBase(), QColor(0x31, 0x31, 0x31));
     }
     void translation()
     {

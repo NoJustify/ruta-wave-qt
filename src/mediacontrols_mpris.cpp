@@ -1,5 +1,7 @@
 #include "mediacontrols.h"
+#include "app.h"
 #include "player.h"
+#include "settings.h"
 
 #include <QCoreApplication>
 #include <QDBusAbstractAdaptor>
@@ -183,11 +185,22 @@ class WidgetInterface : public QDBusAbstractAdaptor {
     Q_PROPERTY(QString Ratings READ ratings)
     Q_PROPERTY(QString Like READ like)
     Q_PROPERTY(bool CanRate READ canRate)
+    Q_PROPERTY(QString Theme READ theme)
 public:
-    WidgetInterface(Player *player, QObject *parent)
+    WidgetInterface(App *app, Player *player, QObject *parent)
         : QDBusAbstractAdaptor(parent)
+        , m_app(app)
         , m_player(player)
     {
+        const auto themed = [this] {
+            if (const QString now = theme(); now != m_lastTheme) {
+                m_lastTheme = now;
+                publish({"Theme"});
+            }
+        };
+        m_lastTheme = theme();
+        connect(app, &App::themeChanged, this, themed);
+        connect(app->settings(), &Settings::changed, this, themed);
         connect(player, &Player::queueChanged, this, [this] { publish({"Queue", "QueueIndex", "Ratings"}); });
         connect(player, &Player::ratingsChanged, this, [this] { publish({"Ratings"}); });
         connect(player, &Player::likeChanged, this, [this] { publish({"Like"}); });
@@ -238,6 +251,16 @@ public:
     }
     QString like() const { return m_player->like(); }
     bool canRate() const { return m_player->canRate(); }
+    // { base, top, accent, image }, or nothing when the widget is to look like the desktop.
+    QString theme() const
+    {
+        const Settings *settings = m_app->settings();
+        if (!settings->themeInWidget || settings->theme.isEmpty() || settings->theme == QLatin1String("system"))
+            return QStringLiteral("{}");
+        const QJsonObject theme{{QStringLiteral("base"), m_app->themeBase().name()}, {QStringLiteral("top"), m_app->themeTop().name()},
+                                {QStringLiteral("accent"), m_app->themeAccent().name()}, {QStringLiteral("image"), m_app->themeImage()}};
+        return QString::fromUtf8(QJsonDocument(theme).toJson(QJsonDocument::Compact));
+    }
 
 public slots:
     // The id guards against a queue that changed since the widget read it.
@@ -268,25 +291,27 @@ private:
         QDBusConnection::sessionBus().send(message);
     }
 
+    App *m_app;
     Player *m_player;
     bool m_lastCanRate = false;
+    QString m_lastTheme;
 };
 
 class MprisControls : public MediaControls {
     Q_OBJECT
 public:
-    MprisControls(Player *player, QObject *parent)
+    MprisControls(App *app, Player *player, QObject *parent)
         : MediaControls(parent)
     {
         new MprisRoot(this);
         new MprisPlayer(player, this);
-        new WidgetInterface(player, this);
+        new WidgetInterface(app, player, this);
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (!bus.registerObject(kPath, this) || !bus.registerService(QStringLiteral("org.mpris.MediaPlayer2.rutawave")))
             qWarning("MPRIS is not available, media keys will not work");
     }
 };
 
-MediaControls *MediaControls::create(Player *player, QWindow *, QObject *parent) { return new MprisControls(player, parent); }
+MediaControls *MediaControls::create(App *app, Player *player, QWindow *, QObject *parent) { return new MprisControls(app, player, parent); }
 
 #include "mediacontrols_mpris.moc"

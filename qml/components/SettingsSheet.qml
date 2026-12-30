@@ -66,7 +66,6 @@ Sheet {
             visible: root.tab === "player"
             anchors.fill: parent
             spacing: 10
-            SettingSwitch { key: "artworkColors"; text: App.t("Use artwork colours") }
             SettingSwitch { key: "resumeOnStart"; text: App.t("Resume the last track at launch"); hint: App.t("The track opens paused where you stopped.") }
             SettingSwitch { key: "showDislike"; text: App.t("Show the dislike button") }
             SettingSwitch { key: "timeLeft"; text: App.t("Show remaining time") }

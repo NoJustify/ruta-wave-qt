@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 
+class App;
 class Player;
 class QWindow;
 
@@ -9,7 +10,7 @@ class QWindow;
 class MediaControls : public QObject {
     Q_OBJECT
 public:
-    static MediaControls *create(Player *player, QWindow *window, QObject *parent);
+    static MediaControls *create(App *app, Player *player, QWindow *window, QObject *parent);
 
 signals:
     void raiseRequested();

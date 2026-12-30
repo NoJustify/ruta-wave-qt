@@ -15,14 +15,23 @@ Item {
         IconButton { glyph: "right"; glyphSize: 24; tip: App.t("Forward"); enabled: Nav.canGoForward; onClicked: Nav.forward() }
     }
     SearchField { id: field; anchors.centerIn: parent; width: Math.min(520, root.width - 2 * Math.max(leading.width, trailing.width) - 80) }
-    Item {
+    property alias themes: themes
+    Row {
         id: trailing
         anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
-        width: App.signedIn ? 34 : signIn.width + 42
-        height: 34
-        PillButton { id: signIn; visible: !App.signedIn; active: true; text: App.t("Sign in"); onClicked: App.signIn() }
+        spacing: 8
         IconButton {
-            anchors.right: parent.right
+            id: palette
+            glyph: "palette"
+            glyphSize: 22
+            tip: App.t("Theme")
+            onClicked: themes.opened ? themes.close() : themes.open()
+            // The dots of the palette are in the colour of the theme.
+            Icon { anchors.centerIn: parent; name: "palette-dots"; size: palette.glyphSize; color: Theme.accent; scale: palette.pressed ? 0.92 : 1 }
+            ThemePopup { id: themes; x: palette.width - width; y: palette.height + 8 }
+        }
+        PillButton { visible: !App.signedIn; active: true; text: App.t("Sign in"); onClicked: App.signIn() }
+        IconButton {
             glyph: App.signedIn ? "" : "more"
             tip: App.t(App.signedIn ? "Account" : "More actions")
             onClicked: menu.popup(this, width - menu.width, height + 6)

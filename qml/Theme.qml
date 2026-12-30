@@ -5,8 +5,10 @@ import QtQuick
 QtObject {
     property color base: App.themeBase
     property color headerTop: App.themeTop
-    Behavior on base { ColorAnimation { duration: 400 } }
-    Behavior on headerTop { ColorAnimation { duration: 400 } }
+    property color accent: App.themeAccent
+    Behavior on base { ColorAnimation { duration: 200 } }
+    Behavior on headerTop { ColorAnimation { duration: 200 } }
+    Behavior on accent { ColorAnimation { duration: 200 } }
 
     readonly property color bar: Qt.lighter(base, 1.32)
     readonly property color popup: Qt.lighter(base, 1.25)
@@ -19,7 +21,6 @@ QtObject {
     readonly property color text: "#f1f1f1"
     readonly property color textSecondary: "#b3ffffff"
     readonly property color textDisabled: "#717171"
-    readonly property color accent: "#ff0033"
     readonly property color link: "#3ea6ff"
     readonly property color stroke: "#33ffffff"
 

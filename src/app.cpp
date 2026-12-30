@@ -7,21 +7,27 @@
 
 #include <QClipboard>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QEvent>
 #include <QFile>
+#include <QFileDialog>
 #include <QGuiApplication>
-#include <QImage>
+#include <QImageReader>
 #include <QJSEngine>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocale>
+#include <QPainter>
+#include <QPalette>
 #include <QNetworkReply>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
 #include <QUrlQuery>
+#include <QWindow>
 
 namespace {
 
@@ -50,6 +56,8 @@ App::App(Settings *settings, Session *session, InnerTube *api, Player *player, Q
     s_instance = this;
     connect(settings, &Settings::changed, this, &App::updateTheme);
     loadLanguage();
+    updateTheme();
+    qApp->installEventFilter(this);
 
     connect(session, &Session::ready, this, [this] {
         loadAccount();
@@ -484,42 +492,183 @@ void App::removeFromHistory(const QString &feedbackToken)
 
 // MARK: Theme
 
-void App::setTheme(const QColor &color)
+namespace {
+
+const App::Theme kNeutral{QColor(0x31, 0x31, 0x31), QColor(0x42, 0x42, 0x42), QColor(0xff, 0x00, 0x33), {}};
+
+// All dark: the text of the interface is white.
+constexpr struct {
+    const char *key, *name;
+    QRgb base, top, accent;
+} kThemes[] = {
+    {"graphite", "Graphite", 0x313131, 0x424242, 0xff0033},
+    {"black", "Black", 0x0b0b0b, 0x161616, 0xff0033},
+    {"midnight", "Midnight", 0x182038, 0x263560, 0x3f7cff},
+    {"ocean", "Ocean", 0x122c33, 0x1b4a55, 0x0a9bb0},
+    {"forest", "Forest", 0x182b20, 0x264a35, 0x2f9e55},
+    {"plum", "Plum", 0x2a1b38, 0x472a60, 0xa24dee},
+    {"sunset", "Sunset", 0x38211a, 0x66382a, 0xef6420},
+    {"rose", "Rose", 0x381a28, 0x632a45, 0xf03a7d},
+};
+
+// Keeps the hue and pulls saturation and brightness into a range that keeps the text readable.
+QColor muted(const QColor &color, float darkest, float lightest)
 {
-    if (color == m_themeBase)
+    return QColor::fromHsvF(std::max(0.0f, color.hsvHueF()), std::min(color.hsvSaturationF(), 0.45f), std::clamp(color.valueF(), darkest, lightest));
+}
+QColor average(const QImage &image) { return image.scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).pixelColor(0, 0); }
+
+// The window and accent colours of the desktop. A light desktop gives a dark window of the same hue.
+App::Theme systemTheme()
+{
+    const QPalette palette = QGuiApplication::palette();
+    const QColor base = muted(palette.color(QPalette::Window), 0.08f, 0.2f), accent = palette.color(QPalette::Accent);
+    // White text lies on the accent as well.
+    return {base, base.lighter(135), QColor::fromHslF(std::max(0.0f, accent.hslHueF()), accent.hslSaturationF(), std::min(accent.lightnessF(), 0.58f)), {}};
+}
+
+QVariantMap swatch(const char *key, const QString &name, const App::Theme &theme)
+{
+    return {{QStringLiteral("key"), QString::fromLatin1(key)}, {QStringLiteral("name"), name}, {QStringLiteral("base"), theme.base},
+            {QStringLiteral("top"), theme.top}, {QStringLiteral("accent"), theme.accent}};
+}
+
+} // namespace
+
+QVariantList App::themes() const
+{
+    QVariantList out{swatch("", t(QStringLiteral("Default")), {QColor(0x24, 0x3b, 0x55), QColor(0x7a, 0x3b, 0x5e), kNeutral.accent, {}}),
+                     swatch("system", t(QStringLiteral("System")), systemTheme())};
+    for (const auto &theme : kThemes)
+        out.append(swatch(theme.key, t(QString::fromLatin1(theme.name)), {QColor(theme.base), QColor(theme.top), QColor(theme.accent), {}}));
+    return out;
+}
+
+bool App::hasWidget() const { return qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(QLatin1Char(':')).contains(QLatin1String("KDE")); }
+
+bool App::eventFilter(QObject *object, QEvent *event)
+{
+    if (event->type() == QEvent::ApplicationPaletteChange && object == qApp) {
+        emit themesChanged();
+        if (m_settings->theme == QLatin1String("system"))
+            setTheme(systemTheme());
+    }
+    return QObject::eventFilter(object, event);
+}
+
+void App::setTheme(const Theme &theme)
+{
+    if (theme == m_theme)
         return;
-    m_themeBase = color;
+    m_theme = theme;
     emit themeChanged();
 }
 
-// Keeps the artwork's hue and pulls saturation and brightness into a range that keeps the text readable.
+// The default theme takes the colour of the cover; the others do not depend on the song.
 void App::updateTheme()
 {
-    const QColor neutral(0x31, 0x31, 0x31);
-    const QString artwork = m_player->artwork();
-    if (artwork == m_themeArtwork && m_settings->artworkColors == m_themeColored)
+    const QString name = m_settings->theme;
+    const QString source = name == QLatin1String("image") ? m_settings->themeImage : name.isEmpty() ? m_player->artwork() : QString();
+    if (m_themeKnown && name == m_themeName && source == m_themeSource) // something else changed
         return;
-    m_themeArtwork = artwork;
-    m_themeColored = m_settings->artworkColors;
-    if (artwork.isEmpty() || !m_settings->artworkColors) {
-        setTheme(neutral);
+    const bool switched = !m_themeKnown || name != m_themeName;
+    m_themeKnown = true;
+    m_themeName = name;
+    m_themeSource = source;
+
+    if (name.isEmpty()) {
+        if (switched || source.isEmpty())
+            setTheme(kNeutral); // until the cover arrives
+        if (!source.isEmpty())
+            loadCoverColor(source);
         return;
     }
+    if (name == QLatin1String("system"))
+        return setTheme(systemTheme());
+    if (name == QLatin1String("image")) {
+        QImageReader reader(source);
+        reader.setScaledSize({32, 32});
+        const QImage image = reader.read();
+        if (image.isNull())
+            return setTheme(kNeutral);
+        const QColor base = muted(average(image), 0.14f, 0.22f);
+        return setTheme({base, base.lighter(135), kNeutral.accent, QUrl::fromLocalFile(source).toString()});
+    }
+    for (const auto &theme : kThemes) {
+        if (name == QLatin1String(theme.key))
+            return setTheme({QColor(theme.base), QColor(theme.top), QColor(theme.accent), {}});
+    }
+    setTheme(kNeutral);
+}
+
+void App::loadCoverColor(const QString &artwork)
+{
     QNetworkRequest request{QUrl(ArtProvider::sized(artwork, 60))};
     request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::PreferCache);
     QNetworkReply *reply = ArtProvider::network()->get(request);
     connect(reply, &QNetworkReply::finished, this, [this, reply, artwork] {
         reply->deleteLater();
         const QImage image = QImage::fromData(reply->readAll());
-        if (artwork != m_player->artwork() || !m_settings->artworkColors)
+        if (!m_themeName.isEmpty() || artwork != m_themeSource)
             return;
-        if (image.isNull()) { // offline: not the previous song's colour
-            setTheme(QColor(0x31, 0x31, 0x31));
-            return;
-        }
-        const QColor average = image.scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).pixelColor(0, 0);
-        setTheme(QColor::fromHsvF(std::max(0.0f, average.hsvHueF()), std::min(average.hsvSaturationF(), 0.45f), std::clamp(average.valueF(), 0.18f, 0.28f)));
+        if (image.isNull()) // offline: not the previous song's colour
+            return setTheme(kNeutral);
+        const QColor base = muted(average(image), 0.18f, 0.28f);
+        setTheme({base, base.lighter(135), kNeutral.accent, {}});
     });
+}
+
+bool App::setThemeImage(const QString &path)
+{
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    reader.setDecideFormatFromContent(true);
+    // Larger than a window gains nothing and costs memory for as long as the app runs.
+    constexpr QSize most(1920, 1200);
+    if (const QSize size = reader.size(); size.width() > most.width() || size.height() > most.height())
+        reader.setScaledSize(size.scaled(most, Qt::KeepAspectRatio));
+    QImage image = reader.read();
+    if (image.isNull())
+        return false;
+    if (image.hasAlphaChannel()) { // a JPEG has none
+        QImage opaque(image.size(), QImage::Format_RGB32);
+        opaque.fill(Qt::black);
+        QPainter(&opaque).drawImage(0, 0, image);
+        image = opaque;
+    }
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    // A new name each time: the interface and the widget keep pictures by address.
+    const QString copy = folder + QStringLiteral("/theme-%1.jpg").arg(QDateTime::currentMSecsSinceEpoch());
+    if (!QDir().mkpath(folder) || !image.save(copy, "JPEG", 90)) {
+        QFile::remove(copy);
+        return false;
+    }
+    const QString old = m_settings->themeImage;
+    m_settings->themeImage = copy;
+    m_settings->theme = QStringLiteral("image");
+    emit m_settings->changed();
+    if (old != copy && old.startsWith(folder + QStringLiteral("/theme-")))
+        QFile::remove(old);
+    return true;
+}
+
+void App::chooseThemeImage()
+{
+    auto *dialog = new QFileDialog(nullptr, t(QStringLiteral("Choose a picture")), QStandardPaths::writableLocation(QStandardPaths::PicturesLocation));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setFileMode(QFileDialog::ExistingFile);
+    QStringList patterns;
+    for (const QByteArray &format : QImageReader::supportedImageFormats())
+        patterns.append(QStringLiteral("*.") + QString::fromLatin1(format));
+    dialog->setNameFilter(t(QStringLiteral("Pictures")) + QStringLiteral(" (") + patterns.join(QLatin1Char(' ')) + QLatin1Char(')'));
+    connect(dialog, &QFileDialog::fileSelected, this, [this](const QString &path) {
+        if (!setThemeImage(path))
+            emit toast(t(QStringLiteral("Couldn't open this picture")));
+    });
+    dialog->winId(); // makes the window that belongs above ours
+    if (dialog->windowHandle())
+        dialog->windowHandle()->setTransientParent(QGuiApplication::focusWindow());
+    dialog->open();
 }
 
 // MARK: Launch at login

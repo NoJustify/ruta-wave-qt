@@ -64,11 +64,7 @@ ApplicationWindow {
         function onCreateRequested(ids) { creator.videoIds = ids; creator.open() }
     }
 
-    Rectangle {
-        width: parent.width
-        height: 320
-        gradient: Gradient { GradientStop { position: 0; color: Theme.headerTop } GradientStop { position: 1; color: Theme.base } }
-    }
+    Backdrop { anchors.fill: parent; visible: !Nav.playerOpen || !playerPage.settled }
     TopBar {
         id: topBar
         width: parent.width
@@ -106,6 +102,8 @@ ApplicationWindow {
         }
     }
     PlayerPage {
+        id: playerPage
+        readonly property bool settled: opacity === 1
         width: parent.width
         anchors { top: parent.top; bottom: bar.top; bottomMargin: 12 }
         visible: opacity > 0

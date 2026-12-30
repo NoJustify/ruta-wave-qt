@@ -96,7 +96,7 @@ static int run(int argc, char *argv[], QString &program)
     server.listen(serverName);
 
     // Declared in dependency order, so they go away in reverse.
-    Settings settings;
+    Settings settings(nullptr);
     Session session;
     InnerTube api(&session);
     Player player(&session, &api);
@@ -120,7 +120,7 @@ static int run(int argc, char *argv[], QString &program)
     });
     // One way to the window, so that the mini player closes too.
     const auto raise = [&app] { emit app.showWindow(); };
-    MediaControls *controls = MediaControls::create(&player, window, &player); // goes away with the player it reads
+    MediaControls *controls = MediaControls::create(&app, &player, window, &player); // goes away with the player it reads
     QObject::connect(controls, &MediaControls::raiseRequested, window, raise);
     QObject::connect(controls, &MediaControls::quitRequested, &qt, &QCoreApplication::quit);
     QObject::connect(&tray, &Tray::showWindow, window, raise);

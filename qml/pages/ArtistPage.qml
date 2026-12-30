@@ -27,6 +27,7 @@ CatalogPage {
             url: root.info?.thumb ?? ""
         }
         Rectangle {
+            visible: App.themeImage === "" // over a picture the fade would be a patch
             anchors.fill: photo
             gradient: Gradient {
                 orientation: Gradient.Horizontal
