@@ -49,6 +49,10 @@ click pauses. The Linux packages include it: right-click the panel, choose "Add 
 
 ![The widget in the dark and light Breeze themes](docs/widget.webp)
 
+The widget can follow the theme of the app, with your own picture or a light background too:
+
+![The app and the widget changing themes together](docs/themes.gif)
+
 ## Install
 
 Files are on the [releases page](https://github.com/NoJustify/ruta-wave-qt/releases).
