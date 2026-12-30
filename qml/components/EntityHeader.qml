@@ -53,7 +53,7 @@ Row {
             IconButton {
                 width: 56; height: 56; glyphSize: 30; glyph: "play"; tint: Theme.inverseText; tip: App.t("Play")
                 enabled: !!root.firstItem || !!root.header.play?.playlistId
-                background: Rectangle { radius: 28; color: parent.hovered ? "#dddddd" : Theme.inverse }
+                background: Rectangle { radius: 28; color: parent.hovered ? Theme.inverseHover : Theme.inverse }
                 onClicked: root.start(false)
             }
             IconButton {

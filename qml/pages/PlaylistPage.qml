@@ -52,7 +52,10 @@ CatalogPage {
             else root.reload();
         }
         function onPlaylistEditFailed(id) { if (id === root.route.browseId) { root.stale = true; root.settle() } }
-        function onRatingChanged(videoId, status) {
+    }
+    Connections {
+        target: Player
+        function onSongRated(videoId, status) {
             if (!root.isLiked) return;
             if (status !== "LIKE") root.items = root.items.filter(i => i.videoId !== videoId);
             else if (!root.items.some(i => i.videoId === videoId)) root.reload(); // liked elsewhere, or a removal that failed

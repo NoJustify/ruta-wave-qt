@@ -49,11 +49,11 @@ Tray::Tray(App *app, Player *player, QObject *parent)
     m_track->setEnabled(false);
     m_menu.addSeparator();
     m_play = m_menu.addAction(QString(), player, &Player::togglePlay);
-    m_menu.addAction(app->t(QStringLiteral("Next")), player, &Player::next);
-    m_menu.addAction(app->t(QStringLiteral("Previous")), player, &Player::previous);
+    m_next = m_menu.addAction(QString(), player, &Player::next);
+    m_previous = m_menu.addAction(QString(), player, &Player::previous);
     m_menu.addSeparator();
-    m_menu.addAction(app->t(QStringLiteral("Show RutaWave")), this, &Tray::showWindow);
-    m_menu.addAction(app->t(QStringLiteral("Quit RutaWave")), this, &Tray::quit);
+    m_show = m_menu.addAction(QString(), this, &Tray::showWindow);
+    m_quit = m_menu.addAction(QString(), this, &Tray::quit);
     m_icon.setContextMenu(&m_menu);
 
     connect(&m_icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
@@ -74,6 +74,7 @@ Tray::Tray(App *app, Player *player, QObject *parent)
     connect(player, &Player::stateChanged, this, &Tray::refresh);
     connect(player, &Player::trackStarted, this, &Tray::notifyTrack);
     connect(app->settings(), &Settings::changed, this, &Tray::refresh);
+    connect(app, &App::languageChanged, this, &Tray::refresh);
     refresh();
 }
 
@@ -82,6 +83,10 @@ void Tray::refresh()
     const QString line = m_player->hasSong() ? m_player->title() + QStringLiteral(" — ") + m_player->artist() : m_app->t(QStringLiteral("Not playing"));
     m_track->setText(QString(line).replace(QLatin1Char('&'), QLatin1String("&&")));
     m_play->setText(m_app->t(m_player->isPaused() ? QStringLiteral("Play") : QStringLiteral("Pause")));
+    m_next->setText(m_app->t(QStringLiteral("Next")));
+    m_previous->setText(m_app->t(QStringLiteral("Previous")));
+    m_show->setText(m_app->t(QStringLiteral("Show RutaWave")));
+    m_quit->setText(m_app->t(QStringLiteral("Quit RutaWave")));
     m_icon.setToolTip(QStringLiteral("RutaWave\n") + line);
     // Notifications need the icon as well, so it stays while either is on.
     const Settings *settings = m_app->settings();

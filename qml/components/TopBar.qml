@@ -26,8 +26,6 @@ Item {
             glyphSize: 22
             tip: App.t("Theme")
             onClicked: themes.opened ? themes.close() : themes.open()
-            // The small star is in the colour of the theme.
-            Icon { anchors.centerIn: parent; name: "sparkle-small"; size: themeButton.glyphSize; color: Theme.accent; scale: themeButton.pressed ? 0.92 : 1 }
             ThemePopup { id: themes; x: themeButton.width - width; y: themeButton.height + 8 }
         }
         PillButton { visible: !App.signedIn; active: true; text: App.t("Sign in"); onClicked: App.signIn() }

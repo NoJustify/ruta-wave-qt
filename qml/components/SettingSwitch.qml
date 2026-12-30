@@ -16,7 +16,7 @@ Switch {
         color: root.checked ? Theme.accent : Theme.field
         border.width: root.visualFocus ? 2 : 0
         border.color: Theme.text
-        Rectangle { width: 18; height: 18; radius: 9; y: 2; x: root.checked ? 20 : 2; Behavior on x { NumberAnimation { duration: 120 } } }
+        Rectangle { width: 18; height: 18; radius: 9; y: 2; color: root.checked ? Theme.accentText : "#ffffff"; x: root.checked ? 20 : 2; Behavior on x { NumberAnimation { duration: 120 } } }
     }
     contentItem: Column {
         spacing: 2

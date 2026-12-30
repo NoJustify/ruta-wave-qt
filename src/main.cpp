@@ -27,14 +27,10 @@
 #include <malloc.h>
 #endif
 #ifdef Q_OS_WIN
-#include <QProcess>
 #include <windows.h>
-#else
-#include <unistd.h>
 #endif
 
-// The whole run of the application. `program` receives the path to start again for a restart.
-static int run(int argc, char *argv[], QString &program)
+int main(int argc, char *argv[])
 {
 #ifdef __GLIBC__
     // A cover is one large block. By default glibc learns to keep such blocks for reuse once the first ones are
@@ -61,7 +57,6 @@ static int run(int argc, char *argv[], QString &program)
     QApplication::setDesktopFileName(QStringLiteral("rutawave"));
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/assets/rutawave.svg")));
     QApplication::setQuitOnLastWindowClosed(false);
-    program = QCoreApplication::applicationFilePath();
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     QCommandLineParser options;
@@ -169,28 +164,4 @@ static int run(int argc, char *argv[], QString &program)
     }
 #endif
     return qt.exec();
-}
-
-int main(int argc, char *argv[])
-{
-    const bool hadFlags = qEnvironmentVariableIsSet("QTWEBENGINE_CHROMIUM_FLAGS");
-    const QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
-    QString program;
-    const int code = run(argc, argv, program);
-    if (code != App::RestartCode)
-        return code;
-
-    // Everything is closed and the profile is free. run() adds to the flags again.
-    if (hadFlags)
-        qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags);
-    else
-        qunsetenv("QTWEBENGINE_CHROMIUM_FLAGS");
-#ifdef Q_OS_UNIX
-    // In the same process: a desktop that runs the app as a service would end a child together with its parent.
-    const QByteArray path = QFile::encodeName(program);
-    execl(path.constData(), path.constData(), static_cast<char *>(nullptr));
-    return 1;
-#else
-    return QProcess::startDetached(program, {}) ? 0 : 1;
-#endif
 }

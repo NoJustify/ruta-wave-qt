@@ -43,14 +43,14 @@ Item {
             visible: hover.hovered && root.playable
             anchors { left: parent.left; bottom: parent.bottom; margins: 8 }
             width: 40; height: 40
-            glyph: "play"; tint: Theme.inverseText; background_: Theme.inverse; tip: App.t("Play")
-            background: Rectangle { radius: 20; color: Theme.inverse }
+            glyph: "play"; tint: "#0f0f0f"; tip: App.t("Play")
+            background: Rectangle { radius: 20; color: Theme.onArt }
             onClicked: Player.playItem(root.item)
         }
         IconButton {
             visible: hover.hovered && !root.isArtist
             anchors { right: parent.right; top: parent.top; margins: 6 }
-            glyph: "more"; background_: "#80000000"; tip: App.t("More actions")
+            glyph: "more"; tint: Theme.onArt; background_: "#80000000"; tip: App.t("More actions")
             onClicked: root.openMenu()
         }
     }

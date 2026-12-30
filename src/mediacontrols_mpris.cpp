@@ -251,14 +251,15 @@ public:
     }
     QString like() const { return m_player->like(); }
     bool canRate() const { return m_player->canRate(); }
-    // { base, top, accent, image }, or nothing when the widget is to look like the desktop.
+    // { base, top, accent, image, veil, light }, or nothing when the widget is to look like the desktop.
     QString theme() const
     {
         const Settings *settings = m_app->settings();
         if (!settings->themeInWidget || settings->theme.isEmpty() || settings->theme == QLatin1String("system"))
             return QStringLiteral("{}");
         const QJsonObject theme{{QStringLiteral("base"), m_app->themeBase().name()}, {QStringLiteral("top"), m_app->themeTop().name()},
-                                {QStringLiteral("accent"), m_app->themeAccent().name()}, {QStringLiteral("image"), m_app->themeImage()}};
+                                {QStringLiteral("accent"), m_app->themeAccent().name()}, {QStringLiteral("image"), m_app->themeImage()},
+                                {QStringLiteral("veil"), m_app->themeVeil().name(QColor::HexArgb)}, {QStringLiteral("light"), m_app->themeLight()}};
         return QString::fromUtf8(QJsonDocument(theme).toJson(QJsonDocument::Compact));
     }
 

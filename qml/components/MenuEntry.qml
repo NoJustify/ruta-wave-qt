@@ -10,7 +10,7 @@ MenuItem {
         rightPadding: 8
         text: root.text
         verticalAlignment: Text.AlignVCenter
-        color: !root.enabled ? Theme.textDisabled : root.danger ? "#ff6b81" : Theme.text
+        color: !root.enabled ? Theme.textDisabled : root.danger ? Theme.danger : Theme.text
     }
     background: Rectangle { radius: 6; color: root.highlighted ? Theme.hover : "transparent" }
 }

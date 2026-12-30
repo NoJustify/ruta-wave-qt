@@ -1,6 +1,7 @@
 #pragma once
 #include <QColor>
 #include <QHash>
+#include <QJSValue>
 #include <QJsonObject>
 #include <QObject>
 #include <QStringList>
@@ -24,12 +25,15 @@ class App : public QObject {
     Q_PROPERTY(bool signedIn READ isSignedIn NOTIFY signedInChanged)
     Q_PROPERTY(QVariantMap account READ account NOTIFY accountChanged)
     Q_PROPERTY(QVariantList channels READ channels NOTIFY accountChanged)
+    Q_PROPERTY(QJSValue t READ translator NOTIFY languageChanged)
     Q_PROPERTY(QString pageId READ pageId NOTIFY accountChanged)
     Q_PROPERTY(QVariantList playlists READ playlists NOTIFY playlistsChanged)
     Q_PROPERTY(bool playlistsFailed READ playlistsFailed NOTIFY playlistsChanged)
     Q_PROPERTY(QColor themeBase READ themeBase NOTIFY themeChanged)
     Q_PROPERTY(QColor themeTop READ themeTop NOTIFY themeChanged)
     Q_PROPERTY(QColor themeAccent READ themeAccent NOTIFY themeChanged)
+    Q_PROPERTY(QColor themeVeil READ themeVeil NOTIFY themeChanged)
+    Q_PROPERTY(bool themeLight READ themeLight NOTIFY themeChanged)
     Q_PROPERTY(QString themeImage READ themeImage NOTIFY themeChanged)
     Q_PROPERTY(QVariantList themes READ themes NOTIFY themesChanged)
     Q_PROPERTY(bool hasWidget READ hasWidget CONSTANT)
@@ -39,7 +43,9 @@ class App : public QObject {
 public:
     struct Theme {
         QColor base, top, accent;
-        QString image;
+        QString image = {};
+        QColor veil = {}; // over the picture, with its opacity
+        bool light = false; // a light window with dark text
         bool operator==(const Theme &) const = default;
     };
 
@@ -58,11 +64,14 @@ public:
     QColor themeTop() const { return m_theme.top; }
     QColor themeAccent() const { return m_theme.accent; }
     QString themeImage() const { return m_theme.image; } // file URL of the picture behind the window, or empty
+    QColor themeVeil() const { return m_theme.veil; }
+    bool themeLight() const { return m_theme.light; }
     QVariantList themes() const; // { key, name, base, top, accent }
     bool hasWidget() const; // the desktop is Plasma
-    // The user's picture becomes the theme. The app keeps a copy; false when the file is not a picture.
+    // The user's picture becomes the background of the custom theme. The app keeps a copy; false when the file is not a picture.
     bool setThemeImage(const QString &path);
     Q_INVOKABLE void chooseThemeImage();
+    Q_INVOKABLE void restartPlasma(); // the panel and desktop only; it is how Plasma takes a new version of the widget
     Q_INVOKABLE QUrl pictureUrl(const QString &path) const { return QUrl::fromLocalFile(path); }
     QString version() const;
     bool canStayOnTop() const;
@@ -70,13 +79,15 @@ public:
     void setLaunchAtLogin(bool on);
 
     // English is the key; %1 and %2 are replaced.
-    Q_INVOKABLE QString t(const QString &key, const QString &a = {}, const QString &b = {}) const;
+    // QML calls App.t() just the same, but there it is a property that holds a function: a binding that calls it
+    // thereby reads the property, and is evaluated again when the language changes.
+    QString t(const QString &key, const QString &a = {}, const QString &b = {}) const;
+    Q_INVOKABLE QString translated(const QString &key, const QString &a, const QString &b) const { return t(key, a, b); }
+    QJSValue translator() const { return m_translator; }
     Q_INVOKABLE QString art(const QString &url, int radius) const; // image://art source
     Q_INVOKABLE QVariantMap route(const QString &browseId, const QString &params = {}) const;
     Q_INVOKABLE void openLink(const QString &url);
     Q_INVOKABLE void copyLink(const QVariantMap &item);
-    static constexpr int RestartCode = 75; // exec() ends with this when restart() asked for it
-    Q_INVOKABLE void restart();
     Q_INVOKABLE bool hasTray() const; // the desktop shows tray icons now
 
     Q_INVOKABLE void signIn();
@@ -109,6 +120,7 @@ signals:
     void accountChanged();
     void playlistsChanged();
     void themeChanged();
+    void languageChanged();
     void themesChanged(); // the system's colours are other ones
     void launchAtLoginChanged();
     void toast(const QString &text);
@@ -133,10 +145,11 @@ private:
                std::function<void()> otherwise = {});
     void edit(const QString &playlistId, const QJsonArray &actions, const QString &done, std::function<void()> then = {});
     void sendNextEdit();
-    void loadLanguage();
+    bool loadLanguage(); // false when it is the same one
     void loadAccount();
     void updateTheme();
     void setTheme(const Theme &theme);
+    Theme customTheme();
     void loadCoverColor(const QString &artwork);
 
     Settings *m_settings;
@@ -144,6 +157,7 @@ private:
     InnerTube *m_api;
     Player *m_player;
     QHash<QString, QString> m_strings;
+    QJSValue m_translator;
     QString m_language;
     QVariantMap m_account;
     QVariantList m_channels;
@@ -156,4 +170,6 @@ private:
     QString m_themeName; // what the theme was last made from
     QString m_themeSource;
     bool m_themeKnown = false;
+    QString m_picture; // the one m_pictureColor is the average of
+    QColor m_pictureColor;
 };

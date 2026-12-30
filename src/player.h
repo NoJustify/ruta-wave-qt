@@ -131,6 +131,7 @@ signals:
     void queueChanged();
     void notice(const QString &text); // untranslated key
     void ratingsChanged();
+    void songRated(const QString &videoId, const QString &status); // by the user, or taken back after a failure
     void webPromptNeeded(const QUrl &url);
 
 private:

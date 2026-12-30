@@ -27,4 +27,8 @@ private:
     QString m_choice; // the icon setting m_icon shows
     QAction *m_track;
     QAction *m_play;
+    QAction *m_next;
+    QAction *m_previous;
+    QAction *m_show;
+    QAction *m_quit;
 };

@@ -18,7 +18,7 @@ Rectangle {
 
     implicitHeight: number > 0 ? 48 : compact ? 56 : 64
     radius: 8
-    color: hover.hovered || activeFocus ? Theme.fill : isCurrent ? "#12ffffff" : "transparent"
+    color: hover.hovered || activeFocus ? Theme.fill : isCurrent ? Theme.faint : "transparent"
     opacity: available ? 1 : 0.4
     activeFocusOnTab: true
     Accessible.role: Accessible.ListItem
@@ -75,7 +75,7 @@ Rectangle {
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             onClicked: root.isCurrent ? Player.togglePlay() : root.activate()
             contentItem: Item {
-                Icon { anchors.centerIn: parent; size: 22; name: root.isCurrent && !Player.paused ? "pause" : "play"; color: root.isCurrent ? Theme.accent : Theme.text }
+                Icon { anchors.centerIn: parent; size: 22; name: root.isCurrent && !Player.paused ? "pause" : "play"; color: root.isCurrent ? Theme.accent : cover.visible ? Theme.onArt : Theme.text }
             }
         }
     }

@@ -20,16 +20,16 @@ until you press Play, and it goes away after ten minutes of pause; the track, th
 
 | | RutaWave | Web app in its own Chrome |
 | --- | --- | --- |
-| Open, nothing playing | ≈ 150 MB, 0 % CPU | ≈ 460 MB, 2–5 % CPU |
-| Playing | ≈ 355 MB, 3–4 % CPU | ≈ 500 MB, 4–12 % CPU |
-| Playing, after browsing eight pages | ≈ 405 MB, 3–4 % CPU | ≈ 605 MB, 7–17 % CPU |
-| Paused | ≈ 185 MB, 0 % CPU (after ten minutes) | ≈ 490 MB, 1–2 % CPU |
+| Open, nothing playing | ≈ 150 MB, 0 % CPU | ≈ 460 MB, 5 % CPU |
+| Playing | ≈ 350 MB, 3–4 % CPU | ≈ 505 MB, 10 % CPU |
+| Playing, after browsing eight pages | ≈ 405 MB, 3–7 % CPU | ≈ 630 MB, 16 % CPU |
+| Paused | ≈ 185 MB, 0 % CPU (after ten minutes) | ≈ 485 MB, 1 % CPU |
 
 Arch Linux, Qt 6.12, a 1280×800 window, the same track, a clean profile without an account; anonymous and shared
 memory of all processes as counted by cgroups, without the virtual compositor they ran in, within a minute of the
 start; CPU is in percent of one core. Both were driven by a script through the same eight pages; RutaWave's ten minutes
-of pause were shortened for the measurement, and Chrome was measured half a minute into its pause. Version 0.0.5, the average of five runs
-of RutaWave and three to five of Chrome (those where its page did not load are left out), on a Ryzen laptop with Radeon 680M graphics; `tests/measure/measure.sh`
+of pause were shortened for the measurement, and Chrome was measured half a minute into its pause. Version 0.0.6 with the default theme, the average of two runs
+of RutaWave and one or two of Chrome (those where its page did not load are left out), on a Ryzen laptop with Radeon 680M graphics; `tests/measure/measure.sh`
 repeats it. In real use, with an
 account, the app on the same laptop took about 640 MB after a few minutes of playing (counted as PSS, which also
 includes shared libraries, so it is not directly comparable with the table). A larger window and a library of
@@ -39,7 +39,8 @@ This compares against a browser opened just for music. If a Chromium browser is 
 with YouTube Music costs less than RutaWave does: about 460 MB on the same machine.
 
 You also get media keys (MPRIS, Windows media controls), a tray icon, a mini player, lyrics with karaoke,
-and an English and Ukrainian interface. Ads for free accounts stay as they are.
+an English and Ukrainian interface, and themes: the colour of the cover, the colours of your desktop, eight fixed ones,
+or your own colours or picture. Ads for free accounts stay as they are.
 
 ## Plasma widget
 

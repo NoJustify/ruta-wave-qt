@@ -20,17 +20,9 @@ Sheet {
             spacing: 10
             Caption { text: App.t("Language"); font.weight: Font.DemiBold }
             Tabs {
-                id: language
-                property bool changed: false
                 model: [{ key: "", title: App.t("System") }, { key: "en", title: "English" }, { key: "uk", title: "Українська" }]
                 current: Settings.language
-                onPicked: key => { if (key !== Settings.language) { Settings.language = key; changed = true } }
-            }
-            Row {
-                visible: language.changed
-                spacing: 10
-                Caption { text: App.t("Restart RutaWave to apply the language."); color: Theme.textSecondary; anchors.verticalCenter: parent.verticalCenter }
-                PillButton { text: App.t("Restart now"); onClicked: App.restart() }
+                onPicked: key => Settings.language = key
             }
             Caption { text: App.t("Open on"); font.weight: Font.DemiBold }
             Tabs {
@@ -45,18 +37,10 @@ Sheet {
                 spacing: 12
                 Caption { text: App.t("Tray icon"); anchors.verticalCenter: parent.verticalCenter }
                 Tabs {
-                    id: trayIcons
-                    property bool changed: false
                     model: [{ key: "", title: App.t("Auto") }, { key: "original", title: App.t("Original") }, { key: "light", title: App.t("Light") }, { key: "dark", title: App.t("Dark") }]
                     current: Settings.trayIcon
-                    onPicked: key => { if (key !== Settings.trayIcon) { Settings.trayIcon = key; changed = true } }
+                    onPicked: key => Settings.trayIcon = key
                 }
-            }
-            Row {
-                visible: Settings.showTray && trayIcons.changed && !language.changed // one such button is enough
-                spacing: 10
-                Caption { text: App.t("Restart RutaWave to see the new icon."); color: Theme.textSecondary; anchors.verticalCenter: parent.verticalCenter }
-                PillButton { text: App.t("Restart now"); onClicked: App.restart() }
             }
             SettingSwitch { key: "closeToTray"; enabled: Settings.showTray; text: App.t("Keep playing in the tray when the window is closed") }
             SettingSwitch { key: "trayClickToggles"; enabled: Settings.showTray; text: App.t("Click the tray icon to play or pause") }

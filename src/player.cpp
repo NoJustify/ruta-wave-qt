@@ -593,6 +593,7 @@ void Player::setRating(const QString &videoId, const QString &status)
     if (videoId == this->videoId())
         setLike(status);
     emit ratingsChanged();
+    emit songRated(videoId, status);
 }
 
 // What the site says about a song. True when it is news; the caller announces it.

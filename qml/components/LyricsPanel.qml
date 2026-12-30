@@ -75,7 +75,7 @@ Item {
                 wrapMode: Text.Wrap
                 font.pixelSize: 22
                 font.bold: true
-                color: line.isCurrent ? Theme.text : line.index < root.current ? "#73ffffff" : "#59ffffff"
+                color: line.isCurrent ? Theme.text : line.index < root.current ? Theme.textDim : Theme.textDimmer
                 Behavior on color { ColorAnimation { duration: 200 } }
             }
             Flow {
@@ -91,7 +91,7 @@ Item {
                         readonly property real progress: Math.max(0, Math.min(1, (root.clock - modelData.start) / Math.max(0.05, modelData.end - modelData.start)))
                         width: dim.implicitWidth
                         height: dim.implicitHeight
-                        Caption { id: dim; text: word.modelData.text; font.pixelSize: 22; font.bold: true; color: "#73ffffff"; elide: Text.ElideNone }
+                        Caption { id: dim; text: word.modelData.text; font.pixelSize: 22; font.bold: true; color: Theme.textDim; elide: Text.ElideNone }
                         Item { clip: true; height: parent.height; width: parent.width * word.progress; Caption { text: dim.text; font: dim.font; elide: Text.ElideNone } }
                     }
                 }

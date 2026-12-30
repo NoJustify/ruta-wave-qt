@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.0.6
 
 - Themes: a button beside the account opens them. Default takes the colour of the cover as before, System takes the
-  colours of the desktop, eight more stay the same whatever plays, and a picture of your own can lie behind the window.
-  The Plasma widget can use the theme too. This replaces "Use artwork colours" in Settings.
-- Fixed: some settings, notifications and the tray icon among them, took effect only after a restart.
+  colours of the desktop, eight more stay the same whatever plays, Custom takes an accent and a background of your
+  choice, a colour or a picture. The picture can be dimmed or lightened, and the text turns dark on a light background,
+  or as you set it. The Plasma widget can use the theme too. This replaces "Use artwork colours" in Settings.
+- All settings apply at once, the language and the tray icon too; some took effect only after a restart.
+- Fixed: a song stayed in the open list of liked music after its like was removed.
 
 ## 0.0.5
 

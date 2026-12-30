@@ -6,7 +6,7 @@ Rectangle {
     height: 64
     radius: 20
     color: Theme.bar
-    border.color: "#14ffffff"
+    border.color: Theme.faint
     readonly property bool wide: width > 900
     property alias menuOpen: menuLoader.active
 

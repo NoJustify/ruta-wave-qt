@@ -18,7 +18,6 @@ Item {
         source: App.themeImage
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        // Dark enough for white text on any picture.
-        Rectangle { anchors.fill: parent; color: Qt.alpha(Theme.base, 0.72) }
+        Rectangle { anchors.fill: parent; color: App.themeVeil } // as strong as the user wants
     }
 }

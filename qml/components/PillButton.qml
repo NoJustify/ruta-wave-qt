@@ -15,7 +15,7 @@ AbstractButton {
     Keys.onEnterPressed: clicked()
     background: Rectangle {
         radius: height / 2
-        color: root.active ? (root.hovered ? "#dddddd" : Theme.inverse) : root.hovered ? Theme.hover : Theme.fill
+        color: root.active ? (root.hovered ? Theme.inverseHover : Theme.inverse) : root.hovered ? Theme.hover : Theme.fill
         border.width: root.visualFocus ? 2 : 0
         border.color: Theme.link
     }

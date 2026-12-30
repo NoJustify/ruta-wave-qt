@@ -33,7 +33,11 @@ ScrollPage {
 
     Component.onCompleted: if (enabledLoad) load()
     onNearEnd: loadMore()
-    Connections { target: App; function onIdentityChanged() { Qt.callLater(root.reload) } }
+    Connections {
+        target: App
+        function onIdentityChanged() { Qt.callLater(root.reload) }
+        function onLanguageChanged() { Qt.callLater(root.reload) } // the answers are in the language too
+    }
     Connections { target: Nav; enabled: root.active; function onScrollToTop() { root.contentY = 0 } }
 
     ApiRequest {

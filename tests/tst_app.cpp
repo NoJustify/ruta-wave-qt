@@ -13,6 +13,8 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QSettings>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -405,6 +407,20 @@ private slots:
             QTRY_VERIFY(o.app.themeAccent().hslHue() == QColor(0x3d, 0xae, 0xe9).hslHue());
             QVERIFY(o.app.themeBase().valueF() < 0.25); // the text is white
             QApplication::setPalette(before);
+            o.settings.setProperty("theme", "custom"); // nothing chosen yet
+            QCOMPARE(o.app.themeBase(), plain);
+            o.settings.setProperty("themeBase", "#102030");
+            o.settings.setProperty("themeAccent", "#ffee00");
+            QCOMPARE(o.app.themeBase(), QColor(0x10, 0x20, 0x30));
+            QCOMPARE(o.app.themeAccent(), QColor(0xff, 0xee, 0x00));
+            QVERIFY(!o.app.themeLight());
+            o.settings.setProperty("themeBase", "#ffffff"); // dark text on it, and an accent that can be seen
+            QVERIFY(o.app.themeLight());
+            o.settings.setProperty("themeAccent", "#ffffff");
+            QVERIFY(o.app.themeAccent().valueF() < 0.9);
+            o.settings.setProperty("themeText", "light");
+            QVERIFY(!o.app.themeLight());
+            o.settings.setProperty("themeText", "");
             o.settings.setProperty("theme", "no such theme");
             QCOMPARE(o.app.themeBase(), plain);
 
@@ -416,6 +432,24 @@ private slots:
             QVERIFY(QFile::exists(first));
             QCOMPARE(QImage(first).size(), QSize(1920, 480));
             QVERIFY(o.app.themeBase().blue() > o.app.themeBase().red());
+            const QColor behind = o.app.themeBase();
+            QCOMPARE(qRound(o.app.themeVeil().alphaF() * 100), 72);
+            QVERIFY(!o.app.themeLight());
+            o.settings.setProperty("themeShade", 90);
+            QVERIFY(o.app.themeLight() && o.app.themeBase().valueF() > 0.9 && o.app.themeVeil().valueF() > 0.9);
+            o.settings.setProperty("themeText", "light");
+            QVERIFY(!o.app.themeLight() && o.app.themeBase() == behind);
+            o.settings.setProperty("themeText", "");
+            o.settings.setProperty("themeShade", -72);
+            o.settings.setProperty("themeAccent", "#00cc88");
+            QCOMPARE(o.app.themeAccent(), QColor(0x00, 0xcc, 0x88));
+            QCOMPARE(o.app.themeBase(), behind);
+            QVERIFY(!o.app.themeImage().isEmpty());
+            o.settings.setProperty("themeShowsImage", false); // back to the colour, and to the picture again
+            QVERIFY(o.app.themeImage().isEmpty());
+            QCOMPARE(o.app.themeAccent(), QColor(0x00, 0xcc, 0x88));
+            o.settings.setProperty("themeShowsImage", true);
+            QCOMPARE(o.app.themeBase(), behind);
             QTest::qWait(5);
             QVERIFY(o.app.setThemeImage(picture));
             copy = o.settings.themeImage;
@@ -425,12 +459,43 @@ private slots:
         {
             Objects o;
             QCOMPARE(o.app.themeImage(), QUrl::fromLocalFile(copy).toString());
+            QCOMPARE(o.app.themeAccent(), QColor(0x00, 0xcc, 0x88));
         }
         QVERIFY(QFile::remove(copy));
         Objects o;
-        QVERIFY(o.app.themeImage().isEmpty());
-        QCOMPARE(o.app.themeBase(), QColor(0x31, 0x31, 0x31));
+        QVERIFY(o.app.themeImage().isEmpty()); // the user's colour instead
+        QCOMPARE(o.app.themeBase(), QColor(0xff, 0xff, 0xff));
     }
+#ifdef Q_OS_LINUX
+    void restartPlasma()
+    {
+        QTemporaryDir folder; // a systemctl of our own, not the real one
+        QFile fake(folder.filePath("systemctl"));
+        const auto write = [&](const char *end) {
+            QVERIFY(fake.open(QIODevice::WriteOnly) && fake.write("#!/bin/sh\necho \"$@\" > \"$0.log\"\n") > 0 && fake.write(end) > 0);
+            fake.close();
+            QVERIFY(fake.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        };
+        const QByteArray path = qgetenv("PATH");
+        const auto restore = qScopeGuard([&] { qputenv("PATH", path); });
+        qputenv("PATH", folder.path().toUtf8());
+        Objects o;
+        QSignalSpy toasts(&o.app, &App::toast);
+        o.app.restartPlasma(); // there is none
+        QTRY_COMPARE(toasts.count(), 1);
+        write("exit 0\n");
+        o.app.restartPlasma();
+        QFile log(fake.fileName() + ".log");
+        QTRY_VERIFY(log.exists() && log.size() > 0);
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        QCOMPARE(log.readAll().trimmed(), QByteArray("--user try-restart plasma-plasmashell.service"));
+        QTest::qWait(200);
+        QCOMPARE(toasts.count(), 1);
+        write("exit 1\n");
+        o.app.restartPlasma();
+        QTRY_COMPARE(toasts.count(), 2);
+    }
+#endif
     void translation()
     {
         QSettings().setValue("app/language", "uk");
@@ -438,6 +503,19 @@ private slots:
         QCOMPARE(o.app.t("Play"), QStringLiteral("Відтворити"));
         QCOMPARE(o.app.t("No such key"), "No such key");
         QVERIFY(o.app.t("Added to %1", "100%2").contains("100%2")); // a title is not a pattern
+
+        // The interface follows a change of the language at once.
+        QQmlEngine engine;
+        App::create(&engine, &engine);
+        engine.globalObject().setProperty("app", engine.newQObject(&o.app));
+        QQmlComponent component(&engine);
+        component.setData("import QtQml; QtObject { property string play: app.t('Play'); property string added: app.t('Added to %1', 'A') }", {});
+        const std::unique_ptr<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        QCOMPARE(object->property("play").toString(), QStringLiteral("Відтворити"));
+        o.settings.setProperty("language", "en");
+        QTRY_COMPARE(object->property("play").toString(), "Play");
+        QCOMPARE(object->property("added").toString(), "Added to A");
     }
 };
 

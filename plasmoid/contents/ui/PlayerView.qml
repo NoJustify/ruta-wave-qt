@@ -9,11 +9,11 @@ Item {
     required property var app
     readonly property bool uk: Qt.locale().name.startsWith("uk")
 
-    // A theme of the app is always dark, whatever the desktop is.
+    // A theme of the app has its own colours, whatever the desktop is.
     readonly property var theme: app.theme
     Kirigami.Theme.inherit: !theme
     Kirigami.Theme.colorSet: theme ? Kirigami.Theme.Complementary : Kirigami.Theme.View
-    Binding { target: view.Kirigami.Theme; property: "textColor"; value: "#f1f1f1"; when: !!view.theme; restoreMode: Binding.RestoreBindingOrValue }
+    Binding { target: view.Kirigami.Theme; property: "textColor"; value: view.theme?.light ? "#0f0f0f" : "#f1f1f1"; when: !!view.theme; restoreMode: Binding.RestoreBindingOrValue }
     Binding { target: view.Kirigami.Theme; property: "highlightColor"; value: view.theme?.accent ?? "transparent"; when: !!view.theme; restoreMode: Binding.RestoreBindingOrValue }
     Binding { target: view.Kirigami.Theme; property: "backgroundColor"; value: view.theme?.base ?? "transparent"; when: !!view.theme; restoreMode: Binding.RestoreBindingOrValue }
 
@@ -32,7 +32,7 @@ Item {
             sourceSize.height: 800 // the popup is small, the picture is not
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
-            Rectangle { anchors.fill: parent; visible: parent.status === Image.Ready; color: view.theme?.base ?? "transparent"; opacity: 0.72 }
+            Rectangle { anchors.fill: parent; visible: parent.status === Image.Ready; color: view.theme?.veil ?? "transparent" }
         }
     }
 
@@ -175,7 +175,7 @@ Item {
                     width: ListView.view.width
                     readonly property bool current: index === view.app.queueIndex
                     highlighted: current && !view.theme
-                    Rectangle { visible: row.current && !!view.theme; z: -0.5; anchors.fill: parent; radius: Kirigami.Units.cornerRadius; color: view.theme?.accent ?? "transparent"; opacity: 0.45 }
+                    Rectangle { visible: row.current && !!view.theme; z: -0.5; anchors.fill: parent; radius: Kirigami.Units.cornerRadius; color: view.theme?.accent ?? "transparent"; opacity: view.theme?.light || color.hslLightness < 0.75 ? 0.45 : 0.22 }
                     onClicked: view.app.jump(index, modelData.videoId)
                     contentItem: RowLayout {
                         spacing: Kirigami.Units.largeSpacing

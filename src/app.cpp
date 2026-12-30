@@ -5,6 +5,7 @@
 #include "session.h"
 #include "settings.h"
 
+#include <cmath>
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -21,6 +22,7 @@
 #include <QLocale>
 #include <QPainter>
 #include <QPalette>
+#include <QProcess>
 #include <QNetworkReply>
 #include <QRegularExpression>
 #include <QSettings>
@@ -55,6 +57,14 @@ App::App(Settings *settings, Session *session, InnerTube *api, Player *player, Q
 {
     s_instance = this;
     connect(settings, &Settings::changed, this, &App::updateTheme);
+    // Queued: the control that was clicked gets its texts anew as well.
+    connect(settings, &Settings::changed, this, [this] {
+        if (!loadLanguage())
+            return;
+        reloadPlaylists();
+        emit languageChanged();
+        emit themesChanged(); // their names
+    }, Qt::QueuedConnection);
     loadLanguage();
     updateTheme();
     qApp->installEventFilter(this);
@@ -98,9 +108,11 @@ App::App(Settings *settings, Session *session, InnerTube *api, Player *player, Q
     connect(session, &Session::promptFinished, player, &Player::play);
 }
 
-App *App::create(QQmlEngine *, QJSEngine *)
+App *App::create(QQmlEngine *, QJSEngine *engine)
 {
     QJSEngine::setObjectOwnership(s_instance, QJSEngine::CppOwnership);
+    s_instance->m_translator = engine->evaluate(QStringLiteral("(app => (key, a, b) => app.translated(key, a ?? '', b ?? ''))"))
+                                   .call({engine->newQObject(s_instance)});
     return s_instance;
 }
 
@@ -112,20 +124,22 @@ bool App::canStayOnTop() const { return QGuiApplication::platformName() != QLati
 
 // MARK: Language
 
-void App::loadLanguage()
+bool App::loadLanguage()
 {
-    m_language = m_settings->language;
-    if (m_language.isEmpty())
-        m_language = QLocale::system().uiLanguages().value(0).startsWith(QLatin1String("uk")) ? QStringLiteral("uk") : QStringLiteral("en");
-    m_api->setLanguage(m_language);
-    if (m_language == QLatin1String("en"))
-        return;
-    QFile file(QStringLiteral(":/i18n/%1.json").arg(m_language));
-    if (!file.open(QIODevice::ReadOnly))
-        return;
-    const QJsonObject strings = QJsonDocument::fromJson(file.readAll()).object();
-    for (auto it = strings.begin(); it != strings.end(); ++it)
-        m_strings.insert(it.key(), it.value().toString());
+    QString language = m_settings->language;
+    if (language.isEmpty())
+        language = QLocale::system().uiLanguages().value(0).startsWith(QLatin1String("uk")) ? QStringLiteral("uk") : QStringLiteral("en");
+    if (language == m_language)
+        return false;
+    m_language = language;
+    m_api->setLanguage(language);
+    m_strings.clear();
+    if (QFile file(QStringLiteral(":/i18n/%1.json").arg(language)); language != QLatin1String("en") && file.open(QIODevice::ReadOnly)) {
+        const QJsonObject strings = QJsonDocument::fromJson(file.readAll()).object();
+        for (auto it = strings.begin(); it != strings.end(); ++it)
+            m_strings.insert(it.key(), it.value().toString());
+    }
+    return true;
 }
 
 QString App::t(const QString &key, const QString &a, const QString &b) const
@@ -142,12 +156,6 @@ QString App::t(const QString &key, const QString &a, const QString &b) const
 }
 
 bool App::hasTray() const { return QSystemTrayIcon::isSystemTrayAvailable(); }
-
-void App::restart()
-{
-    m_player->savePosition();
-    QCoreApplication::exit(RestartCode); // main() starts the program again once everything is closed
-}
 
 // MARK: Links and routes
 
@@ -496,7 +504,6 @@ namespace {
 
 const App::Theme kNeutral{QColor(0x31, 0x31, 0x31), QColor(0x42, 0x42, 0x42), QColor(0xff, 0x00, 0x33), {}};
 
-// All dark: the text of the interface is white.
 constexpr struct {
     const char *key, *name;
     QRgb base, top, accent;
@@ -515,6 +522,22 @@ constexpr struct {
 QColor muted(const QColor &color, float darkest, float lightest)
 {
     return QColor::fromHsvF(std::max(0.0f, color.hsvHueF()), std::min(color.hsvSaturationF(), 0.45f), std::clamp(color.valueF(), darkest, lightest));
+}
+// Of WCAG: from 1 to 21.
+float luminance(const QColor &color)
+{
+    const auto linear = [](float part) { return part <= 0.04045f ? part / 12.92f : std::pow((part + 0.055f) / 1.055f, 2.4f); };
+    return 0.2126f * linear(color.redF()) + 0.7152f * linear(color.greenF()) + 0.0722f * linear(color.blueF());
+}
+float contrast(const QColor &a, const QColor &b)
+{
+    const float x = luminance(a) + 0.05f, y = luminance(b) + 0.05f;
+    return std::max(x, y) / std::min(x, y);
+}
+QColor mixed(const QColor &under, const QColor &over, float part)
+{
+    const auto mix = [part](float a, float b) { return a + (b - a) * part; };
+    return QColor::fromRgbF(mix(under.redF(), over.redF()), mix(under.greenF(), over.greenF()), mix(under.blueF(), over.blueF()));
 }
 QColor average(const QImage &image) { return image.scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).pixelColor(0, 0); }
 
@@ -546,6 +569,22 @@ QVariantList App::themes() const
 
 bool App::hasWidget() const { return qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(QLatin1Char(':')).contains(QLatin1String("KDE")); }
 
+void App::restartPlasma()
+{
+    auto *process = new QProcess(this);
+    const auto failed = [this, process] {
+        process->deleteLater();
+        emit toast(t(QStringLiteral("Couldn't restart Plasma. Log in to the system again instead.")));
+    };
+    connect(process, &QProcess::errorOccurred, this, [failed](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            failed();
+    });
+    connect(process, &QProcess::finished, this, [process, failed](int code) { code == 0 ? process->deleteLater() : failed(); });
+    // try-restart: a Plasma that systemd did not start must not get a second one beside it.
+    process->start(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("try-restart"), QStringLiteral("plasma-plasmashell.service")});
+}
+
 bool App::eventFilter(QObject *object, QEvent *event)
 {
     if (event->type() == QEvent::ApplicationPaletteChange && object == qApp) {
@@ -568,7 +607,10 @@ void App::setTheme(const Theme &theme)
 void App::updateTheme()
 {
     const QString name = m_settings->theme;
-    const QString source = name == QLatin1String("image") ? m_settings->themeImage : name.isEmpty() ? m_player->artwork() : QString();
+    const bool custom = name == QLatin1String("custom"), pictured = custom && m_settings->themeShowsImage && !m_settings->themeImage.isEmpty();
+    const QString source = custom ? QStringList{pictured ? m_settings->themeImage : m_settings->themeBase, m_settings->themeAccent, m_settings->themeText,
+                                                pictured ? QString::number(m_settings->themeShade) : QString()}.join(QLatin1Char('|'))
+                         : name.isEmpty() ? m_player->artwork() : QString();
     if (m_themeKnown && name == m_themeName && source == m_themeSource) // something else changed
         return;
     const bool switched = !m_themeKnown || name != m_themeName;
@@ -585,20 +627,56 @@ void App::updateTheme()
     }
     if (name == QLatin1String("system"))
         return setTheme(systemTheme());
-    if (name == QLatin1String("image")) {
-        QImageReader reader(source);
-        reader.setScaledSize({32, 32});
-        const QImage image = reader.read();
-        if (image.isNull())
-            return setTheme(kNeutral);
-        const QColor base = muted(average(image), 0.14f, 0.22f);
-        return setTheme({base, base.lighter(135), kNeutral.accent, QUrl::fromLocalFile(source).toString()});
-    }
+    if (custom)
+        return setTheme(customTheme());
     for (const auto &theme : kThemes) {
         if (name == QLatin1String(theme.key))
             return setTheme({QColor(theme.base), QColor(theme.top), QColor(theme.accent), {}});
     }
     setTheme(kNeutral);
+}
+
+// The user's accent over their colour or picture. Everything else has to stay readable on what they choose.
+App::Theme App::customTheme()
+{
+    Theme out;
+    if (const QString picture = m_settings->themeImage; m_settings->themeShowsImage && !picture.isEmpty()) {
+        if (picture != m_picture) {
+            QImageReader reader(picture);
+            reader.setScaledSize({32, 32});
+            const QImage image = reader.read();
+            m_picture = picture;
+            m_pictureColor = image.isNull() ? QColor() : average(image);
+        }
+        if (m_pictureColor.isValid())
+            out.image = QUrl::fromLocalFile(picture).toString();
+    }
+    const auto dark = [this](const QColor &behind) { // is dark text the one for it?
+        return m_settings->themeText.isEmpty() ? luminance(behind) > 0.25f : m_settings->themeText == QLatin1String("dark");
+    };
+    QColor behind; // the text, on average
+    if (out.image.isEmpty()) {
+        const QColor chosen(m_settings->themeBase);
+        out.base = behind = chosen.isValid() ? chosen : kNeutral.base;
+        out.light = dark(behind);
+    } else {
+        const QColor night = muted(m_pictureColor, 0.14f, 0.22f);
+        const QColor day = QColor::fromHsvF(night.hsvHueF() < 0 ? 0 : night.hsvHueF(), std::min(night.hsvSaturationF(), 0.1f), 0.95f);
+        const float strength = std::min(std::abs(m_settings->themeShade), 100) / 100.0f;
+        out.veil = m_settings->themeShade < 0 ? night : day;
+        behind = mixed(m_pictureColor, out.veil, strength);
+        out.veil.setAlphaF(strength);
+        out.light = dark(behind);
+        out.base = out.light ? day : night; // menus and the player bar
+    }
+    out.top = out.light ? out.base.darker(106) : out.base.lighter(135);
+    // An accent like the background would hide the sliders and the switches.
+    const QColor chosen(m_settings->themeAccent);
+    out.accent = chosen.isValid() ? chosen : kNeutral.accent;
+    const QColor wanted = out.accent;
+    for (int step = 1; step <= 10 && std::min(contrast(out.accent, out.base), contrast(out.accent, behind)) < 1.5f; ++step)
+        out.accent = mixed(wanted, out.light ? Qt::black : Qt::white, step / 10.0f);
+    return out;
 }
 
 void App::loadCoverColor(const QString &artwork)
@@ -645,7 +723,8 @@ bool App::setThemeImage(const QString &path)
     }
     const QString old = m_settings->themeImage;
     m_settings->themeImage = copy;
-    m_settings->theme = QStringLiteral("image");
+    m_settings->themeShowsImage = true;
+    m_settings->theme = QStringLiteral("custom");
     emit m_settings->changed();
     if (old != copy && old.startsWith(folder + QStringLiteral("/theme-")))
         QFile::remove(old);

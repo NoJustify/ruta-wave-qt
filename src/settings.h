@@ -20,6 +20,11 @@ class Settings : public QObject {
     Q_PROPERTY(bool alwaysOnTop MEMBER alwaysOnTop NOTIFY changed)
     Q_PROPERTY(QString theme MEMBER theme NOTIFY changed)
     Q_PROPERTY(QString themeImage MEMBER themeImage NOTIFY changed)
+    Q_PROPERTY(bool themeShowsImage MEMBER themeShowsImage NOTIFY changed)
+    Q_PROPERTY(QString themeBase MEMBER themeBase NOTIFY changed)
+    Q_PROPERTY(QString themeAccent MEMBER themeAccent NOTIFY changed)
+    Q_PROPERTY(int themeShade MEMBER themeShade NOTIFY changed)
+    Q_PROPERTY(QString themeText MEMBER themeText NOTIFY changed)
     Q_PROPERTY(bool themeInWidget MEMBER themeInWidget NOTIFY changed)
     Q_PROPERTY(bool resumeOnStart MEMBER resumeOnStart NOTIFY changed)
     Q_PROPERTY(bool showDislike MEMBER showDislike NOTIFY changed)
@@ -40,8 +45,13 @@ public:
     bool closeToTray = true;
     bool trayClickToggles = false;
     bool alwaysOnTop = false;
-    QString theme; // a key of App::themes(), or "image" for the user's picture; empty follows the cover
+    QString theme; // a key of App::themes(), or "custom" for the user's own; empty follows the cover
+    QString themeBase; // the custom theme: a background and an accent, #rrggbb
+    QString themeAccent;
     QString themeImage; // the app's own copy of the picture
+    bool themeShowsImage = false; // the picture is the background, not the colour
+    int themeShade = -72; // the veil over the picture in percent: dark below zero, light above; the default is in ThemePopup.qml too
+    QString themeText; // light or dark; empty suits the background
     bool themeInWidget = true;
     bool resumeOnStart = true;
     bool showDislike = true;
