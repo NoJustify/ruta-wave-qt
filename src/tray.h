@@ -13,6 +13,7 @@ public:
 
 signals:
     void toggleWindow();
+    void togglePlayer(); // the small one beside the icon
     void showWindow();
     void quit();
 

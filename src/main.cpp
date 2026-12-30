@@ -10,6 +10,7 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QCursor>
 #include <QIcon>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -18,6 +19,7 @@
 #include <QQmlExpression>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QStandardPaths>
 #include <QDir>
 #include <QFile>
@@ -120,6 +122,13 @@ int main(int argc, char *argv[])
     QObject::connect(controls, &MediaControls::quitRequested, &qt, &QCoreApplication::quit);
     QObject::connect(&tray, &Tray::showWindow, window, raise);
     QObject::connect(&tray, &Tray::toggleWindow, window, [window, raise] { window->isVisible() && window->isActive() ? window->hide() : raise(); });
+    QObject::connect(&tray, &Tray::togglePlayer, window, [window] {
+        // The cursor is on the icon. Its own geometry is not known on every desktop.
+        const QPoint cursor = QCursor::pos();
+        const QScreen *screen = QGuiApplication::screenAt(cursor);
+        const QRect area = (screen ? screen : QGuiApplication::primaryScreen())->availableGeometry();
+        QMetaObject::invokeMethod(window, "toggleTrayPlayer", Q_ARG(QVariant, cursor), Q_ARG(QVariant, area));
+    });
     QObject::connect(&tray, &Tray::quit, &qt, &QCoreApplication::quit);
     QObject::connect(&server, &QLocalServer::newConnection, &qt, [&server, &app, raise] {
         QLocalSocket *socket = server.nextPendingConnection();

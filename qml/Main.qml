@@ -50,7 +50,7 @@ ApplicationWindow {
         }
         function onNavigate(route) { Nav.open(route) }
         function onToast(text) { toast.show(text) }
-        function onSignInPrompt(reason) { prompt.title = reason; prompt.open() }
+        function onSignInPrompt(reason) { if (!window.visible || trayPlayer.active) App.showWindow(); prompt.title = reason; prompt.open() }
         function onSignInStarted() { waiting.open() }
         function onSignInCollecting() { waiting.collecting = true }
         function onSignInEnded() { waiting.done = true; waiting.close() }
@@ -150,7 +150,17 @@ ApplicationWindow {
     function showMini() { mini.active = true; mini.item.show(); window.hide() }
     function closeMini() { mini.active = false; window.show(); window.raise(); window.requestActivate() }
     Loader { id: mini; active: false; sourceComponent: MiniPlayer { onExpandRequested: Qt.callLater(window.closeMini); onClosing: Qt.callLater(window.closeMini) } }
-    Connections { target: App; function onShowWindow() { mini.active = false } }
+    Connections { target: App; function onShowWindow() { mini.active = false; window.closeTrayPlayer() } }
+
+    // The player beside the tray icon. A click on the icon takes the focus from it, which closes it: the same click
+    // must not open it again.
+    property double trayPlayerClosed: 0
+    function toggleTrayPlayer(click, area) {
+        if (trayPlayer.active) closeTrayPlayer();
+        else if (Date.now() - trayPlayerClosed > 300) { trayPlayer.active = true; trayPlayer.item.open(click, area) }
+    }
+    function closeTrayPlayer() { if (trayPlayer.active) { trayPlayer.active = false; trayPlayerClosed = Date.now() } }
+    Loader { id: trayPlayer; active: false; sourceComponent: TrayPlayer { onDismissed: Qt.callLater(window.closeTrayPlayer); onExpandRequested: Qt.callLater(App.showWindow) } }
 
     SettingsSheet { id: settings }
     AddToPlaylistSheet { id: adder }

@@ -60,7 +60,11 @@ Tray::Tray(App *app, Player *player, QObject *parent)
         if (reason == QSystemTrayIcon::MiddleClick || (reason == QSystemTrayIcon::Trigger && m_app->settings()->trayClickToggles))
             m_player->togglePlay();
         else if (reason == QSystemTrayIcon::Trigger)
-            emit toggleWindow();
+#ifdef Q_OS_WIN
+            emit togglePlayer();
+#else
+            emit toggleWindow(); // Plasma has the widget, and on Wayland no window can be put beside the icon
+#endif
     });
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] { m_icon.setIcon(trayIcon(m_choice)); });
     connect(app->settings(), &Settings::changed, this, [this] {

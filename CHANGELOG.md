@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Windows: a click on the tray icon opens a small player beside it, with the queue and a search for songs, as the
+  Plasma widget has. The arrow in it opens the window.
+- Fixed: a request to sign in from the mini player opened in the hidden window.
+
 ## 0.0.7
 
 - The Plasma widget searches for songs: the magnifier opens the search, a click or Enter plays a song. All other
