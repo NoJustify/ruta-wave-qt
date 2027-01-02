@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.0.7-2
 
 - The Plasma widget has a button that copies the link to the current song, to share it.
 - Windows: a click on the tray icon opens a small player beside it, with the queue and a search for songs, as the

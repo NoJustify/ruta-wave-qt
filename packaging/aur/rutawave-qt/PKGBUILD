@@ -1,6 +1,8 @@
-# The AUR package. A release fills in pkgver and sha256sums and pushes it (see the aur job in build.yml).
+# The AUR package. A release fills in the numbers and sha256sums and pushes it (see the aur job in build.yml).
 # Maintainer: Bohdan Shtoiko <nojustify.dev@gmail.com>
 pkgname=rutawave-qt
+# _release is the number of the release with its build: 0.0.7-1 has the tag v0.0.7, 0.0.7-2 the tag v0.0.7-2.
+_release=0.0.4-1
 pkgver=0.0.4
 pkgrel=1
 pkgdesc='Native Qt client for YouTube Music with a Plasma widget'
@@ -11,11 +13,11 @@ depends=(glibc hicolor-icon-theme libgcc libstdc++ qt6-base qt6-declarative qt6-
 makedepends=(cmake ninja)
 optdepends=('chromium: signing in; Chrome, Brave, Edge or Vivaldi work too'
             'plasma-workspace: the Plasma widget')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+source=("$pkgname-$_release.tar.gz::$url/archive/refs/tags/v${_release%-1}.tar.gz")
 sha256sums=('8d1534532ceffe36246cd605b4933913de895ff64e6c54d34d3f7f25b79fd99c')
 
 build() {
-  cmake -S "ruta-wave-qt-$pkgver" -B build -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr -Wno-dev
+  cmake -S "ruta-wave-qt-${_release%-1}" -B build -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr -Wno-dev
   cmake --build build
 }
 

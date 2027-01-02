@@ -20,15 +20,15 @@ until you press Play, and it goes away after ten minutes of pause; the track, th
 
 | | RutaWave | Web app in its own Chrome |
 | --- | --- | --- |
-| Open, nothing playing | ≈ 145 MB, 0 % CPU | ≈ 465 MB, 2 % CPU |
-| Playing | ≈ 350 MB, 4–5 % CPU | ≈ 515 MB, 11 % CPU |
-| Playing, after browsing eight pages | ≈ 415 MB, 3–4 % CPU | ≈ 605 MB, 16 % CPU |
-| Paused | ≈ 190 MB, 0 % CPU (after ten minutes) | ≈ 490 MB, 1 % CPU |
+| Open, nothing playing | ≈ 145 MB, 0 % CPU | ≈ 470 MB, 2 % CPU |
+| Playing | ≈ 350 MB, 6–8 % CPU | ≈ 510 MB, 17 % CPU |
+| Playing, after browsing eight pages | ≈ 415 MB, 8 % CPU | ≈ 610 MB, 21–25 % CPU |
+| Paused | ≈ 190 MB, 0 % CPU (after ten minutes) | ≈ 495 MB, 2 % CPU |
 
 Arch Linux, Qt 6.12, a 1280×800 window, the same track, a clean profile without an account; anonymous and shared
 memory of all processes as counted by cgroups, without the virtual compositor they ran in, within a minute of the
 start; CPU is in percent of one core. Both were driven by a script through the same eight pages; RutaWave's ten minutes
-of pause were shortened for the measurement, and Chrome was measured half a minute into its pause. Version 0.0.7 with the default theme, the average of two runs
+of pause were shortened for the measurement, and Chrome was measured half a minute into its pause. Version 0.0.7-2 with the default theme, the average of two runs
 of RutaWave and one or two of Chrome (those where its page did not load are left out), on a Ryzen laptop with Radeon 680M graphics; `tests/measure/measure.sh`
 repeats it. In real use, with an
 account, the app on the same laptop took about 640 MB after a few minutes of playing (counted as PSS, which also
@@ -38,14 +38,14 @@ your own take more.
 This compares against a browser opened just for music. If a Chromium browser is running anyway, one more tab
 with YouTube Music costs less than RutaWave does: about 460 MB on the same machine.
 
-You also get media keys (MPRIS, Windows media controls), a tray icon, a mini player, lyrics with karaoke,
+You also get media keys (MPRIS, Windows media controls), a tray icon (on Windows it opens a small player), a mini player, lyrics with karaoke,
 an English and Ukrainian interface, and themes: the colour of the cover, the colours of your desktop, eight fixed ones,
 or your own colours or picture. Ads for free accounts stay as they are.
 
 ## Plasma widget
 
 On KDE Plasma the panel shows the current song. A click opens the controls, like and dislike, and the queue; a middle
-click pauses. The magnifier searches for songs right in the widget and opens all other results in the app. The Linux packages include it: right-click the panel, choose "Add Widgets" and find RutaWave.
+click pauses. The magnifier searches for songs right in the widget and opens all other results in the app; the button below it copies the link to the song. The Linux packages include it: right-click the panel, choose "Add Widgets" and find RutaWave.
 
 ![The widget in the dark and light Breeze themes](docs/widget.webp)
 

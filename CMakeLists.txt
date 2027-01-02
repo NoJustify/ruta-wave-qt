@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 project(RutaWave VERSION 0.0.7 LANGUAGES CXX)
+set(PACKAGE_RELEASE 2) # the second and later releases of one version have tags as v0.0.7-2
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -114,6 +115,9 @@ set(CPACK_PACKAGE_INSTALL_DIRECTORY RutaWave)
 set(CPACK_RESOURCE_FILE_LICENSE ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE)
 if(WIN32)
   set(CPACK_GENERATOR ZIP NSIS)
+  if(PACKAGE_RELEASE GREATER 1)
+    set(CPACK_PACKAGE_FILE_NAME RutaWave-${PROJECT_VERSION}-${PACKAGE_RELEASE}-win64)
+  endif()
   set(CPACK_PACKAGE_EXECUTABLES rutawave RutaWave)
   set(CPACK_NSIS_MUI_ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/rutawave.ico)
   set(CPACK_NSIS_INSTALLED_ICON_NAME bin\\\\rutawave.exe)
@@ -133,13 +137,14 @@ else()
   set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
   set(CPACK_STRIP_FILES ON)
   set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
-  set(CPACK_DEBIAN_PACKAGE_RELEASE 1) # rutawave-qt_X.Y.Z-1_amd64.deb, as the Arch and Fedora packages
+  set(CPACK_DEBIAN_PACKAGE_RELEASE ${PACKAGE_RELEASE}) # rutawave-qt_X.Y.Z-1_amd64.deb, as the Arch and Fedora packages
   set(CPACK_DEBIAN_PACKAGE_SECTION sound)
   set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
   # The QML modules are loaded at run time, so no library dependency names them.
   set(CPACK_DEBIAN_PACKAGE_DEPENDS "qml6-module-qtcore, qml6-module-qtqml-models, qml6-module-qtqml-workerscript, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-shapes, qml6-module-qtquick-templates, qml6-module-qtquick-window, qt6-qpa-plugins, qt6-svg-plugins")
   set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland, chromium | google-chrome-stable | brave-browser | microsoft-edge-stable | vivaldi-stable")
   set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
+  set(CPACK_RPM_PACKAGE_RELEASE ${PACKAGE_RELEASE})
   set(CPACK_RPM_PACKAGE_LICENSE MIT)
   set(CPACK_RPM_PACKAGE_GROUP "Applications/Multimedia")
   set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtdeclarative, qt6-qtsvg, qt6-qtwayland")
