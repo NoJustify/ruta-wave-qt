@@ -94,13 +94,32 @@ Item {
                 Kirigami.Heading { Layout.fillWidth: true; level: 3; text: view.app.title; textFormat: Text.PlainText; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap }
                 PlasmaComponents.Label { Layout.fillWidth: true; text: view.app.artist; textFormat: Text.PlainText; elide: Text.ElideRight; opacity: 0.7 }
             }
-            PlasmaComponents.ToolButton {
+            ColumnLayout {
                 Layout.alignment: Qt.AlignTop
-                icon.name: "search"
-                display: PlasmaComponents.AbstractButton.IconOnly
-                text: view.uk ? "Пошук" : "Search"
-                onClicked: view.searching = true
-                PlasmaComponents.ToolTip { text: parent.text }
+                spacing: 0
+                PlasmaComponents.ToolButton {
+                    icon.name: "search"
+                    display: PlasmaComponents.AbstractButton.IconOnly
+                    text: view.uk ? "Пошук" : "Search"
+                    onClicked: view.searching = true
+                    PlasmaComponents.ToolTip { text: parent.text }
+                }
+                PlasmaComponents.ToolButton {
+                    icon.name: copied.running ? "checkmark" : "document-share"
+                    display: PlasmaComponents.AbstractButton.IconOnly
+                    enabled: view.app.videoId !== ""
+                    text: copied.running ? (view.uk ? "Посилання скопійовано" : "Link copied") : (view.uk ? "Скопіювати посилання на пісню" : "Copy the link to the song")
+                    // From here, not from the program: on Wayland only the window in use may fill the clipboard.
+                    onClicked: {
+                        link.text = "https://music.youtube.com/watch?v=" + view.app.videoId
+                        link.selectAll()
+                        link.copy()
+                        copied.restart()
+                    }
+                    PlasmaComponents.ToolTip { text: parent.text }
+                    Timer { id: copied; interval: 2000 }
+                    TextEdit { id: link; visible: false }
+                }
             }
         }
 

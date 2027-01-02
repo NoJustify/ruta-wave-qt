@@ -14,14 +14,16 @@ Item {
     readonly property var song: {
         try { return running ? JSON.parse(widget.properties.Song ?? "{}") : {} } catch (error) { return {} }
     }
+    readonly property string videoId: song.videoId ?? ""
     readonly property string title: song.title ?? ""
     readonly property string artist: song.artist ?? ""
     readonly property string artwork: song.artwork ?? ""
     readonly property double length: (song.length ?? 0) * 1000000 // microseconds, as the position
     readonly property double position: Number(media.properties.Position ?? 0)
     readonly property bool hasSong: running && title !== ""
-    readonly property bool playing: running && media.properties.PlaybackStatus === "Playing"
-    readonly property string like: running ? (widget.properties.Like ?? "INDIFFERENT") : "INDIFFERENT"
+    // A value that was asked for, not announced, comes as an object around the string: === would not see it.
+    readonly property bool playing: running && String(media.properties.PlaybackStatus) === "Playing"
+    readonly property string like: running ? String(widget.properties.Like ?? "INDIFFERENT") : "INDIFFERENT"
     readonly property bool canRate: running && (widget.properties.CanRate ?? false) == true
     readonly property int queueIndex: running ? Number(widget.properties.QueueIndex ?? -1) : -1
     readonly property bool queueLoading: running && (widget.properties.QueueLoading ?? false) == true

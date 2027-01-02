@@ -87,6 +87,13 @@ Window {
         Row {
             anchors { right: parent.right; rightMargin: -6; top: parent.top; topMargin: -6 }
             IconButton { glyph: "search"; tip: App.t("Search"); onClicked: root.searching = true }
+            IconButton {
+                glyph: copied.running ? "check" : "link"
+                tip: App.t(copied.running ? "Link copied" : "Copy link")
+                enabled: Player.videoId !== ""
+                onClicked: { App.copyLink({ videoId: Player.videoId }); copied.restart() }
+                Timer { id: copied; interval: 2000 }
+            }
             IconButton { glyph: "up"; tip: App.t("Show RutaWave"); onClicked: root.expandRequested() }
         }
         Item {

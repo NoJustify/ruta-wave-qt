@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+- The Plasma widget has a button that copies the link to the current song, to share it.
 - Windows: a click on the tray icon opens a small player beside it, with the queue and a search for songs, as the
   Plasma widget has. The arrow in it opens the window.
+- Fixed: the widget could show "play" while a song was playing, if Plasma had started after it.
 - Fixed: a request to sign in from the mini player opened in the hidden window.
 
 ## 0.0.7

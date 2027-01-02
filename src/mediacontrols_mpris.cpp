@@ -243,7 +243,7 @@ public:
     {
         if (!m_player->hasSong())
             return QStringLiteral("{}");
-        const QJsonObject song{{QStringLiteral("title"), m_player->title()}, {QStringLiteral("artist"), m_player->artist()},
+        const QJsonObject song{{QStringLiteral("videoId"), m_player->videoId()}, {QStringLiteral("title"), m_player->title()}, {QStringLiteral("artist"), m_player->artist()},
                                {QStringLiteral("artwork"), m_player->artwork()}, {QStringLiteral("length"), m_player->duration()}};
         return QString::fromUtf8(QJsonDocument(song).toJson(QJsonDocument::Compact));
     }
